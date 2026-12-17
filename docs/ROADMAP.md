@@ -17,17 +17,17 @@
   - Repo setup, `AGENTS.md`, `SPEC.md`, `DESIGN_SPEC.md`, `docs/DECISIONS.md`, `CHANGELOG.md`, `docs/AUDIT_TRAIL.md`, `docs/history/`.
   - Verbatim `TRB-JS-001` Charge Sheet (`F1–F8`), 7 versioned role JSONs, `config/models.json`, Pydantic v2 schemas, `validate_assets.py`.
 
-- [x] **Turn 2 — Isolated Context Builder, Gate A Validators & Unit Tests** *(Verified — Fri 18 Dec, pending commit)*
+- [x] **Turn 2 — Isolated Context Builder, Gate A Validators & Unit Tests** *(Commit `c9e1a04`)*
   - `src/core/assets.py` (typed loaders + canonical cross-OS SHA-256 hashing).
   - `src/core/context_builder.py` (structural isolation by signature, XML fencing + tag escaping, isolation proof generator).
   - `src/core/gate_a.py` (deterministic schema, word-limit, 1-sentence, `F#` grounding, Arendt/Mill/impersonation/hindsight validators + safe JSON parsers).
   - `tests/test_isolation.py` & `tests/test_gate_a.py`.
 
-- [ ] **Turn 3 — Database, Financial Ledger, Runtime Logging & OpenRouter Client** *(Sat 19 Dec)*
-  - `src/core/logging.py` (structured runtime debug logger -> `logs/tribunal.log`, redacting API keys).
-  - `src/db/` (SQLAlchemy models for `cases`, `runs`, `agent_outputs`, `ledger_entries`, `human_judgments`; SQLite locally / Postgres via `DATABASE_URL`).
-  - `src/core/openrouter.py` (async `httpx` client, fallback model chain, exact `usage.cost` ledger logging, 80%/100% budget cap enforcement, bounded retry with Gate A feedback).
-  - Mocked unit tests + 1 controlled live OpenRouter smoke check (~$0.002).
+- [x] **Turn 3 — Database, Financial Ledger, Runtime Logging & OpenRouter Client** *(Verified — Fri 18 Dec, pending commit)*
+  - `src/core/logging.py` (structured rotating runtime debug logger -> `logs/tribunal.log`, redacting API keys and tracebacks while preserving `caplog`).
+  - `src/db/` (sync SQLAlchemy 2.0 `UTCDateTime` models for `cases`, `runs`, `agent_outputs`, `ledger_entries`, `human_judgments`; SQLite locally / Postgres via `DATABASE_URL` normalization and `Decimal` spend/budget guard).
+  - `src/core/openrouter.py` (async `httpx` client with short-lived `session_factory` scopes never held across `await`, single fallback model chain, 1-to-1 deferred `usage.cost` ledger logging, 80%/100% budget cap enforcement, bounded violation-only Gate A retry without assistant echo).
+  - Mocked unit tests passed (`38 passed` across 4 suites via in-memory SQLite + `MockTransport` + `tmp_path`); manual `src/scripts/smoke_openrouter.py` CLI ready pending `.env` key.
   - *Checkpoint safety line: repo is already Checkpoint-ready after Turn 3.*
 
 - [ ] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Sun 20 Dec)*

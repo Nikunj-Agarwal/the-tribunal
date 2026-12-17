@@ -4,6 +4,25 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 03 — 2026-12-18 02:20 IST — Runtime Debug Logger, Database & Financial Ledger, OpenRouter Client
+#### Added
+- `src/core/logging.py`: structured rotating file (`logs/tribunal.log`, `DEBUG`) and console (`INFO`) logger (`configure_logging`, `get_logger`) with `_tribunal_managed` handler tagging so `pytest` `caplog` is preserved, plus `REDACTED_MARKER`, `redact_secrets`, `SecretRedactionFilter`, and `RedactingFormatter` scrubbing `OPENROUTER_API_KEY`, `Authorization: Bearer ...`, and `sk-or-...` tokens across log records and `exc_info` tracebacks (board #6).
+- `src/db/` (`__init__.py`, `models.py`, `session.py`, `repository.py`): sync SQLAlchemy 2.0 ORM (`UTCDateTime`, `Base`, `CaseRecord`, `RunRecord`, `AgentOutputRecord` with `(run_id, role_id)` uniqueness, `LedgerEntryRecord`, `HumanJudgmentRecord`), `DATABASE_URL` normalization (`postgres://`/`postgresql://` -> `postgresql+psycopg://`), SQLite directory creation and WAL/FK pragmas (`StaticPool` for `:memory:`), `session_scope`, transactional `record_ledger_entry` syncing `RunRecord.total_cost_usd`, and `get_spend_summary` (`SpendSummary`) using `Decimal` arithmetic for 80% alert / 100% cap checks over UTC day boundaries (board #6).
+- `src/core/openrouter.py`: async `OpenRouterClient` (`chat_completion`, `call_advocate`, `call_judge`), `resolve_model_selection`, typed exceptions (`OpenRouterError`, `BudgetExceededError`, `OpenRouterConfigError`, `OpenRouterTransportError`, `OpenRouterResponseError`), and `RawLLMResponse` / `AgentCallResult` dataclasses enforcing zero open DB sessions across `await` via short-lived `session_factory` scopes, pre-call `BUDGET_BLOCKED` guard (`0` HTTP calls), `X-Title: The Tribunal`, `usage={"include": True}`, `response_format={"type": "json_object"}`, `max_tokens=4096`, temps `0.3`/`0.1`, timeouts `45.0s`/`60.0s`/`30.0s`, single fallback on `429`/`502`/`503`/`504`/timeout/transport errors (no fallback on `4xx`), defensive `usage.cost=None` fallback (`WARNING` + `0.0`), and 1-to-1 deferred ledger writes with bounded (`max_retries=2`) violation-only Gate A retries without echoing invalid assistant responses (board #7).
+- `src/scripts/smoke_openrouter.py`: manual-only live OpenRouter smoke check CLI (`python -m src.scripts.smoke_openrouter`, never imported/run by pytest), ready pending `.env` `OPENROUTER_API_KEY` (board #7).
+- `tests/test_db_and_openrouter.py`: 12 mocked unit tests (in-memory SQLite, `httpx.MockTransport`, `tmp_path`; zero live API calls) verifying URL normalization, secret redaction in logs/tracebacks, ORM CRUD & UTC `get_spend_summary`, 80%/100% budget guards, OpenRouter request contract & `usage.cost=None` fallback, model fallback & non-retryable `401`, bounded Gate A retries without assistant echo, and combined 1-to-1 ledger accuracy (`3` HTTP calls == `3` ledger rows) (board #8).
+
+#### Changed
+- Backfilled Turn 2 commit SHA `c9e1a04` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
+- Checked off Turn 3 in `docs/ROADMAP.md` with mocked unit test pass status (`38 passed`) and manual `src/scripts/smoke_openrouter.py` readiness pending `.env` key.
+
+#### Verified
+- Independent Turn 3 audit and verification suite in board #9 (plus `mypy` across test file in #8):
+  - `.venv\Scripts\python.exe -m mypy --strict src`: `Success: no issues found in 15 source files` (and `Success: no issues found in 16 source files` with `tests/test_db_and_openrouter.py` in #8).
+  - `.venv\Scripts\python.exe -m pytest -v`: `38 passed in 2.14s` (`12` in `tests/test_db_and_openrouter.py`, `8` in `tests/test_assets.py`, `11` in `tests/test_gate_a.py`, `7` in `tests/test_isolation.py`).
+  - `.venv\Scripts\python.exe -m src.scripts.validate_assets`: `All 9 asset checks passed.`
+  - `git status --short` (pre-docs verification snapshot): confirmed only the 5 new Turn 3 implementation/test entries, with `logs/` containing only `.gitkeep` and `data/` absent.
+
 ### Turn 02 — 2026-12-18 01:46 IST — Isolated Context Builder, Gate A Validators & Unit Tests
 #### Added
 - `src/core/assets.py`: typed asset loaders (`LoadedAsset`, `AssetBundle`) and cross-OS canonical SHA-256 hashing (`compute_canonical_sha256`).
