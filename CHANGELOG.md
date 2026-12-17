@@ -4,6 +4,23 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 02 — 2026-12-18 01:46 IST — Isolated Context Builder, Gate A Validators & Unit Tests
+#### Added
+- `src/core/assets.py`: typed asset loaders (`LoadedAsset`, `AssetBundle`) and cross-OS canonical SHA-256 hashing (`compute_canonical_sha256`).
+- `src/core/context_builder.py`: signature-enforced `build_advocate_messages` and `build_judge_messages`, Stage 1 barrier enforcement, `brief_order` permutation control, RFC-8259-safe XML fence escaping (`\u003c`/`\u003e`), and `build_advocate_isolation_proof` / `build_judge_isolation_proof` audit wrappers.
+- `src/core/gate_a.py`: `GateAViolation`, `GateAResult`, `validate_advocate_brief`, `validate_judge_ruling`, and fence-stripping safe parsers `parse_and_validate_advocate` / `parse_and_validate_judge` enforcing 1-sentence positions, 120-word closings, `F#` grounding, `question_analysis` completeness, Arendt banned phrases, Mill numeric bans, thinker impersonation bans, and `TRB-JS-001` hindsight/book-entity filters.
+- `tests/test_isolation.py` and `tests/test_gate_a.py`: 18 new unit tests covering structural isolation, blind-spot suppression, XML breakout neutralization, isolation proofs, and every Gate A positive/negative boundary.
+- `docs/ROADMAP.md`: master 8-turn build roadmap synced with Dec 22 Checkpoint and Dec 24 Final deadlines.
+
+#### Changed
+- Updated `AGENTS.md` Section 4 to require checking off completed turns in `docs/ROADMAP.md`.
+- Backfilled Turn 1 commit SHA `b26ace2` in `docs/AUDIT_TRAIL.md`.
+
+#### Verified
+- `mypy --strict src`: 0 issues across 8 source files.
+- `pytest -v`: 26 passed in 0.25s.
+- `python -m src.scripts.validate_assets`: all 9 asset checks passed.
+
 ### Turn 01 — 2026-12-18 01:32 IST — Project Scaffold & Canonical Versioned Assets
 #### Added
 - Repository governance and specification files: `AGENTS.md`, `SPEC.md`, `DESIGN_SPEC.md`, `docs/DECISIONS.md`, `CHANGELOG.md`, `docs/AUDIT_TRAIL.md`, and `docs/history/2026-12-18_0132_turn-01_scaffold-and-assets.md`.

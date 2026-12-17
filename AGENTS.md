@@ -30,6 +30,7 @@ Before reporting a turn complete:
 2. Update the engineering audit record:
    - Append the turn entry to `CHANGELOG.md` (with IST timestamp).
    - Add the turn row to `docs/AUDIT_TRAIL.md`.
+   - Check off completed turns in `docs/ROADMAP.md`.
    - Create a new timestamped turn history file `docs/history/YYYY-MM-DD_HHMM_turn-XX_<short-slug>.md` (IST timestamp) containing metadata, intent/spec reference, summarized transcript, files changed, raw verification outputs, and open risks/handoff.
 
 Never claim a test exists or passed without executing it and showing the output.
