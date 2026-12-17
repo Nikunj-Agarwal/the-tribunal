@@ -1,0 +1,44 @@
+{
+  "presets": {
+    "economy": {
+      "label": "Economy",
+      "description": "Fast, low-cost DeepSeek Flash across all Advocates, Judges, and Gate B Auditor.",
+      "advocate": {
+        "primary": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "judge": {
+        "primary": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "gate_b_auditor": {
+        "primary": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "role_overrides": {}
+    },
+    "frontier_judges": {
+      "label": "Frontier Judges",
+      "description": "DeepSeek Flash for Advocates and Gate B Auditor; Frontier reasoning models for Judges.",
+      "advocate": {
+        "primary": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "judge": {
+        "primary": "openai/gpt-6.2-sol",
+        "fallback": "google/gemini-4-neon"
+      },
+      "gate_b_auditor": {
+        "primary": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "role_overrides": {}
+    }
+  },
+  "budget": {
+    "max_run_cost_usd": 0.15,
+    "daily_system_cap_usd": 1.0,
+    "lifetime_system_cap_usd": 4.0,
+    "alert_pct": 80
+  }
+}

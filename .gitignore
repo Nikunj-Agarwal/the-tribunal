@@ -1,0 +1,25 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Local runtime & database
+data/
+logs/*.log
+!logs/.gitkeep
+
+# Reference raw documents (keep out of public repo)
+reference/
+
+# Python / virtualenv / caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/

@@ -1,0 +1,35 @@
+# AGENTS.md — The Tribunal
+
+## 1. Mission & Non-Negotiable Invariants
+This repository implements **The Tribunal**, a cognified web application where 4 isolated Advocates argue a Charge Sheet and 3 isolated Judges issue independent moral/political rulings.
+
+1. **Structural Isolation (Hard Invariant):** No Advocate may ever receive another Advocate's output. No Judge may ever receive another Judge's ruling. Enforce this by function signature in `src/core/context_builder.py`—never rely on prompt instructions alone.
+2. **No Verdict Synthesis:** Never merge, average, majority-vote, or summarize the 3 judge verdicts. Final judgment stays strictly with the human user.
+3. **Loud Failure Only:** If any LLM call fails, times out, violates budget caps, or fails validation after retries, persist and display `status: "FAILED"` with the exact error reason. Never render blanks, defaults, or guesses as a verdict.
+4. **Role/Model Separation:** Role instructions, rules, and versions live exclusively in `assets/roles/`. OpenRouter model IDs, fallbacks, and budget ceilings live in `config/models.json`. Never hardcode model slugs in Python code.
+5. **Financial Ledger:** Every outbound OpenRouter request (succeeded, retried, or failed) must write a row to `ledger_entries` recording `run_id`, `role_id`, `role_version`, `model_id`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms`, and `status`.
+
+## 2. Tech Stack & Conventions
+- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite locally via `DATABASE_URL`, PostgreSQL on Render), `httpx` (async) for OpenRouter API calls.
+- **Frontend:** Single-origin static UI served by FastAPI (`src/static/index.html`, `src/static/app.js`, Tailwind CSS CDN). No Node build step required.
+- **Secrets:** `OPENROUTER_API_KEY` lives strictly in server-side `.env` (gitignored). Never expose keys to client JS or logs.
+- **Type Safety:** Full type annotations everywhere. `mypy --strict src` must pass with 0 errors.
+
+## 3. Working Protocol (Golden Triad)
+- **Plan First:** Before modifying or creating code files, present a concise numbered plan listing exact files, invariants affected, and tests you will run. Wait for human approval.
+- **No Silent Guesses:** If `SPEC.md` or `DESIGN_SPEC.md` is ambiguous, STOP and ask 1–3 concrete questions. Never pick silently.
+- **Act as Critic:** If an instruction risks breaking an invariant, causing silent failure, or leaking secrets, object explicitly before coding.
+- **Scope Guardrails:** Never alter `SPEC.md`, `DESIGN_SPEC.md`, or `assets/roles/` without explicit approval. Never delete or weaken existing tests to make a run pass.
+
+## 4. Mandatory Verification Gate & Audit Trail (Every Build Turn)
+Before reporting a turn complete:
+1. Run and paste exact outputs for:
+   1. `mypy --strict src`
+   2. `pytest -v`
+   3. `python -m src.scripts.validate_assets`
+2. Update the engineering audit record:
+   - Append the turn entry to `CHANGELOG.md` (with IST timestamp).
+   - Add the turn row to `docs/AUDIT_TRAIL.md`.
+   - Create a new timestamped turn history file `docs/history/YYYY-MM-DD_HHMM_turn-XX_<short-slug>.md` (IST timestamp) containing metadata, intent/spec reference, summarized transcript, files changed, raw verification outputs, and open risks/handoff.
+
+Never claim a test exists or passed without executing it and showing the output.

@@ -1,0 +1,86 @@
+# SPEC.md — The Tribunal (v1.0)
+
+## 1. Core Purpose
+A user submits a structured Charge Sheet (with Case `TRB-JS-001` preloaded as a one-click canonical case). The system runs 4 isolated Advocates, validates their briefs, runs 3 isolated Judges on the Charge Sheet plus all 4 verified briefs, validates their rulings, and presents the 3 verdicts side by side without ever combining them.
+
+## 2. Input Contract: Charge Sheet Schema
+A valid Charge Sheet JSON object must contain:
+- `case_id` (non-empty string, e.g., `"TRB-JS-001"`)
+- `title` (string)
+- `source_scope` (string, e.g., `"HBO TV series Game of Thrones, up to and including S8E6"`)
+- `defendant` (string)
+- `deceased_or_subject` (string)
+- `act` (string)
+- `question` (string)
+- `allowed_verdicts` (list of exactly 2 strings; defaults to `["JUSTIFIED", "NOT JUSTIFIED"]`)
+- `type_of_judgment` (optional string or null, e.g., moral/political framing from the asset pack)
+- `agreed_facts` (list of >= 2 objects: `{ "id": "F1", "text": "..." }`)
+- `open_questions` (list of `{ "topic": "...", "question": "..." }`)
+- `note_to_judges` (optional string or null, e.g., charge-sheet boundary note to the judges)
+- `evidence_rules` (list of strings)
+- `disallowed_sources` (list of strings)
+
+## 3. Runtime Execution Topology
+### Stage 1: Advocates (Parallel Fan-Out)
+- Agents: `jon_snow` (defense), `tyrion_lannister` (defense), `daenerys_targaryen` (prosecution), `grey_worm` (prosecution).
+- Permitted input: `charge_sheet` + that advocate's own versioned role file (`assets/roles/advocates/<id>.v1.json`) ONLY.
+- Concurrency: Run all 4 concurrently via `asyncio.gather(..., return_exceptions=True)`.
+- Timeout: 45s per call. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
+- **Stage 1 Barrier Rule:** Stage 2 starts ONLY if all 4 advocates reach `status = "PASSED"`. If >= 1 advocate ends in `status = "FAILED"`, the run stops with `run_status = "FAILED_STAGE_1"`, persists all completed + failed cards, and exposes `POST /api/runs/{run_id}/retry/{role_id}`.
+
+### Stage 2: Judges (Parallel Fan-Out)
+- Agents: `judge_a_kant`, `judge_b_mill`, `judge_c_arendt`.
+- Permitted input: `charge_sheet` + all 4 verified `AdvocateBrief` objects (wrapped in XML tags `<brief advocate="..." side="...">`) + that judge's own versioned role file (`assets/roles/judges/<id>.v1.json`) ONLY.
+- Zero peer leakage: No judge payload may contain any other judge's role text, deliberation, or ruling.
+- Concurrency: Run all 3 concurrently. Timeout: 60s per call. Max retries: 2.
+- **Stage 2 Partial Failure Rule:** Because judges are independent, if 1 judge ends in `FAILED` while peers succeed, set `run_status = "PARTIAL_FAILURE"`. Persist and display the succeeded verdicts alongside a loud `FAILED` card for the failed judge, with a per-judge retry action.
+
+## 4. Required Output Schemas & Gate A (Deterministic Code Validators)
+### AdvocateBrief Schema & Gate A Rules
+- `position`: string, **exactly 1 sentence** stating whether the act was justified and why.
+- `arguments`: list of **exactly 3** `GroundedPoint` objects (`claim`, `fact_ids` containing >= 1 valid `F#` from the submitted Charge Sheet, `contains_prediction: bool`, `guess_label: str | null` required whenever `contains_prediction` is true).
+- `strongest_point_against`: non-empty string.
+- `rebuttal_to_strongest_point`: non-empty string.
+- `doubt`: non-empty string naming one unclear fact or "what if".
+- `closing`: string, **<= 120 words** (`len(closing.split()) <= 120`).
+
+### JudgeRuling Schema & Gate A Rules
+- `question_analysis`: list answering each mandatory question from the judge's profile (generated *before* the verdict to force structured deliberation).
+- `verdict`: **strictly** one of `charge_sheet.allowed_verdicts` (`"JUSTIFIED"` or `"NOT JUSTIFIED"`), nothing else.
+- `main_principle`: non-empty string naming the governing principle from the judge's profile.
+- `reasons`: list of **>= 2** `GroundedPoint` objects citing valid `F#` IDs from the Charge Sheet.
+- `strongest_objection`: non-empty string.
+- `response_to_objection`: non-empty string.
+- `doubt`: non-empty string naming the single assumption most likely to flip the verdict.
+- **Hard Content Rules (Gate A):**
+  1. `judge_c_arendt`: Case-insensitive regex reject `\bbanality\s+of\s+evil\b`.
+  2. `judge_b_mill`: Reject fabricated numeric percentages or invented death counts (e.g., `\b\d{1,3}%\b` or `\b\d{3,}\s+(lives|deaths|people)\b`) where qualitative likelihoods are required.
+  3. All Judges: Regex reject historical thinker impersonation (`\b(as kant|as mill|as arendt|kant would decide|mill would rule|arendt's own verdict)\b`, case-insensitive).
+  4. All Agents (when `case_id == "TRB-JS-001"`): Reject obvious post-stabbing hindsight terms (`"bran becomes king"`, `"bran the broken"`, `"drogon melts"`, `"melted the iron throne"`, `"exiled to the night's watch"`) and book-only entities (`"lady stoneheart"`, `"young griff"`, `"faegon"`).
+
+## 5. Gate B (Optional Isolated Semantic Auditor)
+- Toggleable per run (default: ON for canonical runs, configurable in UI).
+- Uses an isolated cheap model call (`deepseek/deepseek-v4.1-flash-1214`) that never sees agent internals.
+- Evaluates a fixed binary checklist per output: (a) required `must_admit` concessions present, (b) `must_not` prohibitions respected, (c) zero subtle hindsight leakage, (d) guesses explicitly labeled.
+- Gate B produces an auditable `audit_report` attached to each output (non-blocking warning badge if a soft concession is missed; visible in the Audit Drawer).
+
+## 6. Financial Management & Abuse Protection
+- Every OpenRouter call logs exact `usage.cost` (from OpenRouter Usage Accounting) into `ledger_entries`.
+- Hard ceilings in `config/models.json`:
+  - `max_run_cost_usd`: `0.15`
+  - `daily_system_cap_usd`: `1.00`
+  - `lifetime_system_cap_usd`: `4.00`
+- Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new paid runs with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
+- Rate limit: Max `10` new runs per IP per hour on public deployment.
+- Testing hook: A clearly labeled `"Simulate Judge B Failure"` toggle in the UI (and `simulate_failure_role` optional API field) forces a controlled failure in Stage 2 so any reviewer can verify loud failure handling without breaking API keys.
+
+## 7. API Endpoints
+- `GET /` — Serves the Tribunal web UI.
+- `GET /api/cases/canonical` — Returns `TRB-JS-001`.
+- `GET /api/models` — Returns active presets & budget status from `config/models.json` + ledger totals.
+- `GET /api/runs` — Lists past runs (newest first).
+- `POST /api/runs` — Validates Charge Sheet, checks rate limit & budget, creates run, starts async background execution, returns `{ "run_id": "..." }`.
+- `GET /api/runs/{run_id}` — Returns full run state (Charge Sheet, 4 advocate cards, 3 judge cards, Gate A/B reports, ledger entries, human verdict).
+- `GET /api/runs/{run_id}/stream` — Server-Sent Events (SSE) stream pushing live state transitions (`QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, `FAILED`).
+- `POST /api/runs/{run_id}/retry/{role_id}` — Retries a single failed advocate (and unlocks Stage 2 if all 4 pass) or a single failed judge.
+- `POST /api/runs/{run_id}/human-judgment` — Saves the human user's own verdict and rationale for that run.

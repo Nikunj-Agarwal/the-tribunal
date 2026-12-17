@@ -1,0 +1,99 @@
+"""Validate canonical case, role profiles, and model configuration against Pydantic schemas."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel
+
+from src.core.schemas import AdvocateRole, ChargeSheet, JudgeRole, ModelsConfig
+
+TModel = TypeVar("TModel", bound=BaseModel)
+
+EXPECTED_ADVOCATES = frozenset(
+    {"jon_snow", "tyrion_lannister", "daenerys_targaryen", "grey_worm"}
+)
+EXPECTED_JUDGES = frozenset({"judge_a_kant", "judge_b_mill", "judge_c_arendt"})
+EXPECTED_PRESETS = frozenset({"economy", "frontier_judges"})
+
+
+def _load_and_validate(path: Path, model_cls: type[TModel]) -> TModel:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return model_cls.model_validate(raw)
+
+
+def validate_all_assets(repo_root: Path | None = None) -> list[str]:
+    """Validate all Tribunal JSON assets and return summary lines; raises on failure."""
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
+    validated: list[str] = []
+
+    case_path = root / "assets" / "cases" / "trb-js-001.json"
+    case = _load_and_validate(case_path, ChargeSheet)
+    if case.case_id != "TRB-JS-001":
+        raise ValueError(f"{case_path}: expected case_id TRB-JS-001, got {case.case_id}")
+    expected_facts = [f"F{i}" for i in range(1, 9)]
+    actual_facts = [fact.id for fact in case.agreed_facts]
+    if actual_facts != expected_facts:
+        raise ValueError(f"{case_path}: expected facts {expected_facts}, got {actual_facts}")
+    validated.append(f"PASS ChargeSheet: {case_path.relative_to(root)} ({len(case.agreed_facts)} facts)")
+
+    advocate_dir = root / "assets" / "roles" / "advocates"
+    advocate_files = sorted(advocate_dir.glob("*.json"))
+    seen_advocates: set[str] = set()
+    for path in advocate_files:
+        role = _load_and_validate(path, AdvocateRole)
+        if role.inject_blind_spots_into_prompt is not False:
+            raise ValueError(f"{path}: inject_blind_spots_into_prompt must be false")
+        if role.role_id == "grey_worm" and not role.hindsight_guard_note:
+            raise ValueError(f"{path}: grey_worm requires non-empty hindsight_guard_note")
+        seen_advocates.add(role.role_id)
+        validated.append(f"PASS AdvocateRole: {path.relative_to(root)} ({role.role_id} {role.version})")
+    if seen_advocates != EXPECTED_ADVOCATES:
+        raise ValueError(f"Expected advocates {sorted(EXPECTED_ADVOCATES)}, found {sorted(seen_advocates)}")
+
+    judge_dir = root / "assets" / "roles" / "judges"
+    judge_files = sorted(judge_dir.glob("*.json"))
+    seen_judges: set[str] = set()
+    for path in judge_files:
+        judge = _load_and_validate(path, JudgeRole)
+        if judge.role_id == "judge_c_arendt":
+            phrases = [p.lower() for p in judge.hard_rules.banned_phrases]
+            if "banality of evil" not in phrases:
+                raise ValueError(f"{path}: judge_c_arendt must ban 'banality of evil'")
+        seen_judges.add(judge.role_id)
+        validated.append(f"PASS JudgeRole: {path.relative_to(root)} ({judge.role_id} {judge.version})")
+    if seen_judges != EXPECTED_JUDGES:
+        raise ValueError(f"Expected judges {sorted(EXPECTED_JUDGES)}, found {sorted(seen_judges)}")
+
+    models_path = root / "config" / "models.json"
+    models_cfg = _load_and_validate(models_path, ModelsConfig)
+    if not EXPECTED_PRESETS.issubset(models_cfg.presets.keys()):
+        raise ValueError(
+            f"{models_path}: missing required presets {sorted(EXPECTED_PRESETS - models_cfg.presets.keys())}"
+        )
+    validated.append(
+        f"PASS ModelsConfig: {models_path.relative_to(root)} ({len(models_cfg.presets)} presets)"
+    )
+
+    return validated
+
+
+def main() -> int:
+    """CLI entrypoint for asset validation."""
+    try:
+        results = validate_all_assets()
+    except Exception as exc:  # noqa: BLE001
+        print(f"ASSET VALIDATION FAILED: {exc}", file=sys.stderr)
+        return 1
+
+    for line in results:
+        print(line)
+    print(f"All {len(results)} asset checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

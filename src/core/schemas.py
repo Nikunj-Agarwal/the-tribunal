@@ -1,0 +1,199 @@
+"""Strict Pydantic v2 schemas for The Tribunal assets and agent outputs."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class StrictBaseModel(BaseModel):
+    """Base model forbidding unexpected extra fields."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class AgreedFact(StrictBaseModel):
+    """Single indexed agreed fact in a Charge Sheet (F1..Fn)."""
+
+    id: str = Field(min_length=2, pattern=r"^F\d+$")
+    text: str = Field(min_length=1)
+
+
+class OpenQuestion(StrictBaseModel):
+    """Open question framed for Tribunal deliberation."""
+
+    topic: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+
+
+class ChargeSheet(StrictBaseModel):
+    """Input contract for a Tribunal Charge Sheet (SPEC.md Section 2)."""
+
+    case_id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    source_scope: str = Field(min_length=1)
+    defendant: str = Field(min_length=1)
+    deceased_or_subject: str = Field(min_length=1)
+    act: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+    allowed_verdicts: list[str] = Field(
+        default_factory=lambda: ["JUSTIFIED", "NOT JUSTIFIED"],
+        min_length=2,
+        max_length=2,
+    )
+    type_of_judgment: str | None = None
+    agreed_facts: list[AgreedFact] = Field(min_length=2)
+    open_questions: list[OpenQuestion] = Field(default_factory=list)
+    note_to_judges: str | None = None
+    evidence_rules: list[str] = Field(default_factory=list)
+    disallowed_sources: list[str] = Field(default_factory=list)
+
+    @field_validator("allowed_verdicts")
+    @classmethod
+    def validate_allowed_verdicts(cls, verdicts: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in verdicts]
+        if any(not v for v in cleaned):
+            raise ValueError("allowed_verdicts entries must be non-empty")
+        if len(set(cleaned)) != 2:
+            raise ValueError("allowed_verdicts must contain 2 distinct verdict labels")
+        return cleaned
+
+    @field_validator("agreed_facts")
+    @classmethod
+    def validate_unique_fact_ids(cls, facts: list[AgreedFact]) -> list[AgreedFact]:
+        fact_ids = [fact.id for fact in facts]
+        if len(fact_ids) != len(set(fact_ids)):
+            raise ValueError("agreed_facts IDs must be unique")
+        return facts
+
+
+class AdvocateRole(StrictBaseModel):
+    """Versioned Advocate profile stored under assets/roles/advocates/."""
+
+    role_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
+    side: Literal["defense", "prosecution"]
+    subtitle: str = Field(min_length=1)
+    task: str = Field(min_length=1)
+    background: str = Field(min_length=1)
+    values: list[str] = Field(min_length=1)
+    key_evidence: list[str] = Field(min_length=1)
+    how_to_argue: str = Field(min_length=1)
+    must_admit: list[str] = Field(min_length=1)
+    blind_spots: list[str] = Field(min_length=1)
+    inject_blind_spots_into_prompt: bool = False
+    hindsight_guard_note: str | None = None
+    tone: str = Field(min_length=1)
+    must_not: list[str] = Field(min_length=1)
+
+
+class BookFramework(StrictBaseModel):
+    """Book takeaway anchoring a Judge profile."""
+
+    book: str = Field(min_length=1)
+    takeaway: str = Field(min_length=1)
+
+
+class JudgeHardRules(StrictBaseModel):
+    """Machine-checkable Gate A hard constraints for a Judge role."""
+
+    banned_phrases: list[str] = Field(default_factory=list)
+    reject_thinker_impersonation: bool = True
+    forbid_fabricated_numbers: bool = False
+
+
+class JudgeRole(StrictBaseModel):
+    """Versioned Judge profile stored under assets/roles/judges/."""
+
+    role_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
+    framework_thinker: str = Field(min_length=1)
+    main_focus: str = Field(min_length=1)
+    books: list[BookFramework] = Field(min_length=1)
+    mandatory_questions: list[str] = Field(min_length=1)
+    what_matters_most: str = Field(min_length=1)
+    limits: str = Field(min_length=1)
+    ruling_instructions: str = Field(min_length=1)
+    hard_rules: JudgeHardRules
+
+
+class ModelSelection(StrictBaseModel):
+    """Primary and fallback OpenRouter model pair."""
+
+    primary: str = Field(min_length=1)
+    fallback: str = Field(min_length=1)
+
+
+class ModelPreset(StrictBaseModel):
+    """Named model routing preset across stages with optional role overrides."""
+
+    label: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    advocate: ModelSelection
+    judge: ModelSelection
+    gate_b_auditor: ModelSelection
+    role_overrides: dict[str, ModelSelection] = Field(default_factory=dict)
+
+
+class BudgetConfig(StrictBaseModel):
+    """Server-side spending caps and warning threshold."""
+
+    max_run_cost_usd: float = Field(gt=0)
+    daily_system_cap_usd: float = Field(gt=0)
+    lifetime_system_cap_usd: float = Field(gt=0)
+    alert_pct: int = Field(ge=1, le=100)
+
+
+class ModelsConfig(StrictBaseModel):
+    """Top-level model preset and budget configuration (config/models.json)."""
+
+    presets: dict[str, ModelPreset] = Field(min_length=1)
+    budget: BudgetConfig
+
+
+class GroundedPoint(StrictBaseModel):
+    """Fact-grounded claim with explicit prediction/guess labeling."""
+
+    claim: str = Field(min_length=1)
+    fact_ids: list[str] = Field(min_length=1)
+    contains_prediction: bool
+    guess_label: str | None = None
+
+    @model_validator(mode="after")
+    def validate_prediction_label(self) -> GroundedPoint:
+        if self.contains_prediction and (self.guess_label is None or not self.guess_label):
+            raise ValueError("guess_label is required whenever contains_prediction is true")
+        return self
+
+
+class AdvocateBrief(StrictBaseModel):
+    """Structured output contract for an Advocate call (SPEC.md Section 4)."""
+
+    position: str = Field(min_length=1)
+    arguments: list[GroundedPoint] = Field(min_length=3, max_length=3)
+    strongest_point_against: str = Field(min_length=1)
+    rebuttal_to_strongest_point: str = Field(min_length=1)
+    doubt: str = Field(min_length=1)
+    closing: str = Field(min_length=1)
+
+
+class QuestionAnalysis(StrictBaseModel):
+    """Judge deliberation entry for a single mandatory question."""
+
+    question: str = Field(min_length=1)
+    analysis: str = Field(min_length=1)
+
+
+class JudgeRuling(StrictBaseModel):
+    """Structured output contract for a Judge call (question_analysis precedes verdict)."""
+
+    question_analysis: list[QuestionAnalysis] = Field(min_length=1)
+    verdict: str = Field(min_length=1)
+    main_principle: str = Field(min_length=1)
+    reasons: list[GroundedPoint] = Field(min_length=2)
+    strongest_objection: str = Field(min_length=1)
+    response_to_objection: str = Field(min_length=1)
+    doubt: str = Field(min_length=1)

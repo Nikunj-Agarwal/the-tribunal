@@ -1,0 +1,1 @@
+"""The Tribunal application package."""
