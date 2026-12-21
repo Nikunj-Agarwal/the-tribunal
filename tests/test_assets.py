@@ -28,7 +28,9 @@ def test_validate_all_assets_succeeds() -> None:
 
 
 def test_canonical_case_facts_f1_to_f8() -> None:
-    raw = json.loads((REPO_ROOT / "assets" / "cases" / "trb-js-001.json").read_text(encoding="utf-8"))
+    raw = json.loads(
+        (REPO_ROOT / "assets" / "cases" / "trb-js-001.json").read_text(encoding="utf-8")
+    )
     case = ChargeSheet.model_validate(raw)
     assert case.case_id == "TRB-JS-001"
     assert [fact.id for fact in case.agreed_facts] == [f"F{i}" for i in range(1, 9)]

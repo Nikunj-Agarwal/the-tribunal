@@ -179,7 +179,7 @@ def configure_logging(
         )
     )
     file_handler.addFilter(redaction_filter)
-    setattr(file_handler, "_tribunal_managed", True)
+    file_handler._tribunal_managed = True  # type: ignore[attr-defined]
 
     stream_handler = logging.StreamHandler()
     stream_handler.setLevel(console_level)
@@ -187,7 +187,7 @@ def configure_logging(
         RedactingFormatter(fmt="%(levelname)s | %(name)s | %(message)s")
     )
     stream_handler.addFilter(redaction_filter)
-    setattr(stream_handler, "_tribunal_managed", True)
+    stream_handler._tribunal_managed = True  # type: ignore[attr-defined]
 
     root_logger.addHandler(file_handler)
     root_logger.addHandler(stream_handler)

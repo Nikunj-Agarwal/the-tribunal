@@ -94,7 +94,9 @@ def test_advocate_isolation_and_blind_spot_suppression() -> None:
             assert peer_loaded.data.task not in combined
             assert peer_loaded.data.how_to_argue not in combined
 
-    grey_worm_prompt = build_advocate_messages(case, bundle.advocates["grey_worm"].data)[0]["content"]
+    grey_worm_prompt = build_advocate_messages(case, bundle.advocates["grey_worm"].data)[0][
+        "content"
+    ]
     assert "standing to prosecute at the Tribunal" in grey_worm_prompt
 
 
@@ -151,7 +153,12 @@ def test_judge_barrier_rejects_missing_or_invalid_briefs_and_order() -> None:
         build_judge_messages(case, incomplete, judge_a)
 
     with pytest.raises(ValueError, match="brief_order"):
-        build_judge_messages(case, briefs, judge_a, brief_order=["jon_snow", "jon_snow", "tyrion_lannister", "daenerys_targaryen"])
+        build_judge_messages(
+            case,
+            briefs,
+            judge_a,
+            brief_order=["jon_snow", "jon_snow", "tyrion_lannister", "daenerys_targaryen"],
+        )
 
     prosecution_first = ["daenerys_targaryen", "grey_worm", "jon_snow", "tyrion_lannister"]
     messages = build_judge_messages(case, briefs, judge_a, brief_order=prosecution_first)
@@ -226,7 +233,11 @@ def test_isolation_proof_builders() -> None:
         brief_order=custom_order,
     )
     assert judge_proof["stage"] == "judge"
-    assert judge_proof["top_level_input_keys"] == ["charge_sheet", "advocate_briefs", "role_profile"]
+    assert judge_proof["top_level_input_keys"] == [
+        "charge_sheet",
+        "advocate_briefs",
+        "role_profile",
+    ]
     assert judge_proof["included_brief_ids"] == custom_order
     assert judge_proof["excluded_peer_roles"] == ["judge_b_mill", "judge_c_arendt"]
     assert judge_proof["blind_spots_injected"] is False

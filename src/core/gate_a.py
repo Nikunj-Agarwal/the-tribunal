@@ -131,10 +131,14 @@ def _validate_grounded_points(
                 GateAViolation(
                     code="INVALID_FACT_ID",
                     field=f"{field_prefix}[{idx}].fact_ids",
-                    message=f"Unknown fact IDs {unknown_ids}; valid IDs are {sorted(valid_fact_ids)}.",
+                    message=(
+                        f"Unknown fact IDs {unknown_ids}; valid IDs are {sorted(valid_fact_ids)}."
+                    ),
                 )
             )
-        if point.contains_prediction and (point.guess_label is None or not point.guess_label.strip()):
+        if point.contains_prediction and (
+            point.guess_label is None or not point.guess_label.strip()
+        ):
             violations.append(
                 GateAViolation(
                     code="MISSING_GUESS_LABEL",
@@ -160,7 +164,9 @@ def _check_hindsight_and_book_entities(
                     GateAViolation(
                         code="HINDSIGHT_LEAK",
                         field=field_name,
-                        message=f"Disallowed post-stabbing hindsight reference detected: '{label}'.",
+                        message=(
+                            f"Disallowed post-stabbing hindsight reference detected: '{label}'."
+                        ),
                     )
                 )
         for label, pattern in _TRB_BOOK_ONLY_PATTERNS:

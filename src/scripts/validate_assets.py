@@ -38,7 +38,9 @@ def validate_all_assets(repo_root: Path | None = None) -> list[str]:
     actual_facts = [fact.id for fact in case.agreed_facts]
     if actual_facts != expected_facts:
         raise ValueError(f"{case_path}: expected facts {expected_facts}, got {actual_facts}")
-    validated.append(f"PASS ChargeSheet: {case_path.relative_to(root)} ({len(case.agreed_facts)} facts)")
+    validated.append(
+        f"PASS ChargeSheet: {case_path.relative_to(root)} ({len(case.agreed_facts)} facts)"
+    )
 
     advocate_dir = root / "assets" / "roles" / "advocates"
     advocate_files = sorted(advocate_dir.glob("*.json"))
@@ -50,9 +52,13 @@ def validate_all_assets(repo_root: Path | None = None) -> list[str]:
         if role.role_id == "grey_worm" and not role.hindsight_guard_note:
             raise ValueError(f"{path}: grey_worm requires non-empty hindsight_guard_note")
         seen_advocates.add(role.role_id)
-        validated.append(f"PASS AdvocateRole: {path.relative_to(root)} ({role.role_id} {role.version})")
+        validated.append(
+            f"PASS AdvocateRole: {path.relative_to(root)} ({role.role_id} {role.version})"
+        )
     if seen_advocates != EXPECTED_ADVOCATES:
-        raise ValueError(f"Expected advocates {sorted(EXPECTED_ADVOCATES)}, found {sorted(seen_advocates)}")
+        raise ValueError(
+            f"Expected advocates {sorted(EXPECTED_ADVOCATES)}, found {sorted(seen_advocates)}"
+        )
 
     judge_dir = root / "assets" / "roles" / "judges"
     judge_files = sorted(judge_dir.glob("*.json"))
@@ -64,16 +70,17 @@ def validate_all_assets(repo_root: Path | None = None) -> list[str]:
             if "banality of evil" not in phrases:
                 raise ValueError(f"{path}: judge_c_arendt must ban 'banality of evil'")
         seen_judges.add(judge.role_id)
-        validated.append(f"PASS JudgeRole: {path.relative_to(root)} ({judge.role_id} {judge.version})")
+        validated.append(
+            f"PASS JudgeRole: {path.relative_to(root)} ({judge.role_id} {judge.version})"
+        )
     if seen_judges != EXPECTED_JUDGES:
         raise ValueError(f"Expected judges {sorted(EXPECTED_JUDGES)}, found {sorted(seen_judges)}")
 
     models_path = root / "config" / "models.json"
     models_cfg = _load_and_validate(models_path, ModelsConfig)
     if not EXPECTED_PRESETS.issubset(models_cfg.presets.keys()):
-        raise ValueError(
-            f"{models_path}: missing required presets {sorted(EXPECTED_PRESETS - models_cfg.presets.keys())}"
-        )
+        missing_presets = sorted(EXPECTED_PRESETS - models_cfg.presets.keys())
+        raise ValueError(f"{models_path}: missing required presets {missing_presets}")
     validated.append(
         f"PASS ModelsConfig: {models_path.relative_to(root)} ({len(models_cfg.presets)} presets)"
     )

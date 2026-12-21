@@ -31,7 +31,8 @@ async def _execute_smoke() -> int:
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         print(
-            "ERROR: OPENROUTER_API_KEY is missing. Set it in .env or environment before running smoke_openrouter.",
+            "ERROR: OPENROUTER_API_KEY is missing. "
+            "Set it in .env or environment before running smoke_openrouter.",
             file=sys.stderr,
         )
         return 1
@@ -73,7 +74,10 @@ async def _execute_smoke() -> int:
         with session_scope(session_factory) as session:
             update_run_status(session, run_id, "BUDGET_EXCEEDED", error_message=str(exc))
             ledger_rows = list_ledger_entries(session, run_id=run_id)
-        print(f"status=BUDGET_EXCEEDED run_id={run_id} error={redact_secrets(str(exc))}", file=sys.stderr)
+        print(
+            f"status=BUDGET_EXCEEDED run_id={run_id} error={redact_secrets(str(exc))}",
+            file=sys.stderr,
+        )
         print(f"persisted_ledger_entries={len(ledger_rows)}")
         return 1
     except OpenRouterError as exc:
@@ -115,7 +119,8 @@ async def _execute_smoke() -> int:
 
     if result.status != "PASSED":
         print(
-            f"ERROR: smoke advocate call failed [{result.error_code}]: {redact_secrets(result.error_message or '')}",
+            f"ERROR: smoke advocate call failed [{result.error_code}]: "
+            f"{redact_secrets(result.error_message or '')}",
             file=sys.stderr,
         )
         return 1

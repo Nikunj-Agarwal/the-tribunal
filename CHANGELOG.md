@@ -4,6 +4,28 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 03.5 — 2026-12-22 00:09 IST — Checkpoint Polish, Linter Gate & Pre-Orchestration Coordination Design
+#### Added
+- `pyproject.toml`: added `ruff>=0.14.0` to `[project.optional-dependencies] dev` (installed `ruff-0.17.8` in `.venv`) plus `[tool.ruff]` (`target-version = "py312"`, `line-length = 100`, `exclude = [".venv", "data", "reference"]`) and `[tool.ruff.lint]` (`select = ["E", "W", "F", "I", "B"]`).
+- `docs/LESSONS_LEARNED.md`: 7 reusable, generalizable engineering rules distilled from Turns 1–3.
+- `docs/COORDINATION_DESIGN.md`: 5-part pre-orchestration multi-agent coordination design (workflow patterns, sealed context boundaries, typed contracts/SSE progress watching, 4 failure-dispatch choices, expected cost/gain).
+- `src/scripts/pre_commit_check.py`: staged Git blob scanner (`.env` variants excluding `.env.example`, OpenRouter key pattern `sk-or-v1-[A-Za-z0-9._-]{10,}` across non-test text files) plus `ruff`, `mypy --strict src`, and `validate_assets` runner via `sys.executable`.
+- `tests/test_pre_commit.py`: 3 unit tests covering fake OpenRouter token detection, `.env`/`.env.example` rules, and clean/binary/test-path exemptions.
+- `docs/history/2026-12-22_0009_turn-03-5_checkpoint-polish.md`: first turn history record using the 5-heading Merge-Readiness Pack format.
+
+#### Changed
+- `SPEC.md`: inserted Section 1.5 (Stated User Model, Stakeholders, Out-of-Scope, Architectural Fixed Points incl. paired `Protocol` + `Budget` artifacts and `min`/`median`/`p95`/`max` latency, 4 Prompt-Injection Bounds, Known Pitfalls); preserved Sections 2–7 untouched.
+- `AGENTS.md`: added single-client/one-home/append-only invariant bullet (Section 1), `LESSONS_LEARNED.md` + branch-per-turn bullets (Section 3), and `ruff`, `pre_commit_check`, and 5-heading Merge-Readiness Pack requirements (Section 4).
+- `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`: backfilled Turn 3 commit SHA `cbbe085`, added Turn 3.5 (`[x]`), and updated Turns 4–8 (per-turn branches, `protocol`+`budget` artifacts, latency distribution, Stage 3 `diverse_panel` 1→2→7, Turn 6 Whole-Codebase Decay Audit).
+- Lint cleanup across `src/core/context_builder.py`, `src/core/gate_a.py`, `src/core/logging.py`, `src/core/openrouter.py`, `src/db/repository.py`, `src/scripts/smoke_openrouter.py`, `src/scripts/validate_assets.py`, `tests/test_assets.py`, `tests/test_db_and_openrouter.py`, `tests/test_gate_a.py`, and `tests/test_isolation.py` with zero behavior change (line wrapping, `I001` import sorting, unused imports `LedgerEntryRecord`/`RunRecord` removed from `tests/test_db_and_openrouter.py`, `B010` replaced with direct attribute assignment + `# type: ignore[attr-defined]`).
+
+#### Verified
+- `.venv\Scripts\python.exe -m ruff check src tests`: `All checks passed!` (exit `0`)
+- `.venv\Scripts\python.exe -m mypy --strict src`: `Success: no issues found in 16 source files` (exit `0`)
+- `.venv\Scripts\python.exe -m pytest -v`: `41 passed in 1.15s` (exit `0`)
+- `.venv\Scripts\python.exe -m src.scripts.validate_assets`: `All 9 asset checks passed.` (exit `0`)
+- `.venv\Scripts\python.exe -m src.scripts.pre_commit_check`: `PASS` on Staged Secret Scan (0 staged files), `ruff`, `mypy --strict`, and `validate_assets` (exit `0`)
+
 ### Turn 03 — 2026-12-18 02:20 IST — Runtime Debug Logger, Database & Financial Ledger, OpenRouter Client
 #### Added
 - `src/core/logging.py`: structured rotating file (`logs/tribunal.log`, `DEBUG`) and console (`INFO`) logger (`configure_logging`, `get_logger`) with `_tribunal_managed` handler tagging so `pytest` `caplog` is preserved, plus `REDACTED_MARKER`, `redact_secrets`, `SecretRedactionFilter`, and `RedactingFormatter` scrubbing `OPENROUTER_API_KEY`, `Authorization: Bearer ...`, and `sk-or-...` tokens across log records and `exc_info` tracebacks (board #6).

@@ -1,0 +1,24 @@
+# Lessons Learned — Reusable Engineering Rules
+
+Generalizable rules distilled from Turns 1–3 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+
+1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
+   Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
+
+2. **Defer `ledger_entries` writes until after Gate A validation completes.**
+   For HTTP 200 LLM responses, validate the output first and write the single ledger row with the final attempt status (`SUCCEEDED`, `RETRIED`, or `FAILED`) afterward. This guarantees `1 outbound HTTP call == 1 ledger row` and prevents double-billing during retries.
+
+3. **Never hold a SQLAlchemy `Session` open across an `await` network call.**
+   Use short-lived synchronous sessions obtained from `session_factory` exclusively around discrete database reads and writes (pre-call budget checks and post-call ledger writes). Release every connection before awaiting HTTP I/O so slow or failed calls never starve connection pools or leave transactions dangling.
+
+4. **Use `Decimal` for spend-cap percentage checks and a `UTCDateTime` `TypeDecorator` across dialects.**
+   Avoid binary float rounding bugs in 80%/100% budget-cap comparisons by converting amounts via `Decimal(str(...))`. Normalize timestamps to timezone-aware UTC through a custom SQLAlchemy `TypeDecorator` so local SQLite and production Render PostgreSQL behave identically on UTC day-boundary rollups.
+
+5. **Keep `blind_spots` out of advocate prompts and reserve them for evaluation/auditing.**
+   Always enforce `inject_blind_spots_into_prompt = false` in advocate role assets and verify it in automated asset checks. Exposing an advocate's known blind spots inside its live prompt leaks rubric criteria and weakens adversarial realism; keep them strictly for Gate B audits and offline evaluations.
+
+6. **Treat `ledger_entries` as append-only.**
+   Expose only insert and read helpers (`record_ledger_entry`, `list_ledger_entries`) with no update or delete repository functions. An append-only financial ledger preserves a tamper-resistant audit trail for token counts, costs, latencies, and retry history.
+
+7. **State output schemas and hard rules explicitly at both the head and foot of agent prompts, and verify them deterministically in code.**
+   Long role profiles and fenced inputs dilute instructions placed in only one position. Repeat critical rules and exact output schema constraints at the top and bottom of prompts for clarity, while relying on deterministic Gate A validators—never prompt compliance alone—to enforce contracts at runtime.

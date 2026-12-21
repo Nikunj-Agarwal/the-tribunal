@@ -30,8 +30,8 @@ from src.core.schemas import (
     ChargeSheet,
     JudgeRole,
     JudgeRuling,
-    ModelSelection,
     ModelsConfig,
+    ModelSelection,
 )
 from src.db.repository import SpendSummary, get_spend_summary, record_ledger_entry
 from src.db.session import session_scope
@@ -185,7 +185,8 @@ def resolve_model_selection(
     preset = models_config.presets.get(preset_name)
     if preset is None:
         raise OpenRouterConfigError(
-            f"Unknown model preset {preset_name!r}; available presets: {sorted(models_config.presets)}.",
+            f"Unknown model preset {preset_name!r}; "
+            f"available presets: {sorted(models_config.presets)}.",
             error_code="UNKNOWN_MODEL_PRESET",
         )
 
@@ -245,7 +246,8 @@ def _extract_usage(
     if raw_cost is None:
         if warn_on_missing_cost:
             logger.warning(
-                "OpenRouter response missing usage.cost for role=%s model=%s; defaulting cost_usd=0.0.",
+                "OpenRouter response missing usage.cost for role=%s model=%s; "
+                "defaulting cost_usd=0.0.",
                 role_id,
                 model_id,
             )
@@ -254,7 +256,8 @@ def _extract_usage(
     if isinstance(raw_cost, bool):
         if warn_on_missing_cost:
             logger.warning(
-                "OpenRouter response had boolean usage.cost=%r for role=%s model=%s; defaulting cost_usd=0.0.",
+                "OpenRouter response had boolean usage.cost=%r for role=%s model=%s; "
+                "defaulting cost_usd=0.0.",
                 raw_cost,
                 role_id,
                 model_id,
@@ -266,7 +269,8 @@ def _extract_usage(
     except (TypeError, ValueError):
         if warn_on_missing_cost:
             logger.warning(
-                "OpenRouter response had invalid usage.cost=%r for role=%s model=%s; defaulting cost_usd=0.0.",
+                "OpenRouter response had invalid usage.cost=%r for role=%s model=%s; "
+                "defaulting cost_usd=0.0.",
                 raw_cost,
                 role_id,
                 model_id,
@@ -276,7 +280,8 @@ def _extract_usage(
     if not math.isfinite(cost_usd) or cost_usd < 0.0:
         if warn_on_missing_cost:
             logger.warning(
-                "OpenRouter response had out-of-range usage.cost=%r for role=%s model=%s; defaulting cost_usd=0.0.",
+                "OpenRouter response had out-of-range usage.cost=%r for role=%s model=%s; "
+                "defaulting cost_usd=0.0.",
                 raw_cost,
                 role_id,
                 model_id,
@@ -388,7 +393,8 @@ class OpenRouterClient:
         if self._session is not None:
             return fn(self._session)
         raise OpenRouterConfigError(
-            "OpenRouterClient requires either session_factory or session for budget and ledger persistence.",
+            "OpenRouterClient requires either session_factory or session "
+            "for budget and ledger persistence.",
             error_code="MISSING_DB_SESSION",
         )
 
@@ -523,7 +529,8 @@ class OpenRouterClient:
             safe_msg = redact_secrets(str(exc))
             return _SingleHttpOutcome(
                 error=OpenRouterTransportError(
-                    f"OpenRouter request timed out after {timeout_s}s for model {model_id}: {safe_msg}",
+                    f"OpenRouter request timed out after {timeout_s}s "
+                    f"for model {model_id}: {safe_msg}",
                     error_code="OPENROUTER_TIMEOUT",
                 ),
                 retryable=True,
@@ -547,7 +554,8 @@ class OpenRouterClient:
             detail_suffix = f": {detail}" if detail else ""
             return _SingleHttpOutcome(
                 error=OpenRouterTransportError(
-                    f"OpenRouter returned HTTP {response.status_code} for model {model_id}{detail_suffix}",
+                    f"OpenRouter returned HTTP {response.status_code} "
+                    f"for model {model_id}{detail_suffix}",
                     error_code=f"HTTP_{response.status_code}",
                     status_code=response.status_code,
                 ),
@@ -714,7 +722,8 @@ class OpenRouterClient:
             )
 
         logger.warning(
-            "Primary model %s failed with retryable error [%s] for role=%s; retrying once on fallback %s.",
+            "Primary model %s failed with retryable error [%s] for role=%s; "
+            "retrying once on fallback %s.",
             primary_model,
             primary_outcome.error.error_code,
             role_id,

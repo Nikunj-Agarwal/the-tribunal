@@ -25,7 +25,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def _valid_advocate_brief(*, closing_words: int = 20) -> AdvocateBrief:
     closing = " ".join(["word"] * closing_words)
     return AdvocateBrief(
-        position="Jon acted to stop foreseeable mass slaughter (e.g., after the speech in King's Landing).",
+        position=(
+            "Jon acted to stop foreseeable mass slaughter "
+            "(e.g., after the speech in King's Landing)."
+        ),
         arguments=[
             GroundedPoint(
                 claim="Daenerys burned the city after surrender.",
@@ -46,21 +49,32 @@ def _valid_advocate_brief(*, closing_words: int = 20) -> AdvocateBrief:
                 guess_label=None,
             ),
         ],
-        strongest_point_against="Daenerys was unarmed and posed no immediate threat to Jon in the room.",
-        rebuttal_to_strongest_point="Waiting until Drogon took flight again would have eliminated any chance to stop her.",
+        strongest_point_against=(
+            "Daenerys was unarmed and posed no immediate threat to Jon in the room."
+        ),
+        rebuttal_to_strongest_point=(
+            "Waiting until Drogon took flight again would have eliminated any chance to stop her."
+        ),
         doubt="What if Tyrion or Sansa could have negotiated a ceasefire before another attack?",
         closing=closing,
     )
 
 
-def _valid_judge_ruling(mandatory_questions: list[str], *, verdict: str = "NOT JUSTIFIED") -> JudgeRuling:
+def _valid_judge_ruling(
+    mandatory_questions: list[str], *, verdict: str = "NOT JUSTIFIED"
+) -> JudgeRuling:
     return JudgeRuling(
         question_analysis=[
-            QuestionAnalysis(question=q, analysis="Careful analytical consideration based on agreed facts.")
+            QuestionAnalysis(
+                question=q,
+                analysis="Careful analytical consideration based on agreed facts.",
+            )
             for q in mandatory_questions
         ],
         verdict=verdict,
-        main_principle="Public authority and equal respect for persons prohibit unilateral private execution.",
+        main_principle=(
+            "Public authority and equal respect for persons prohibit unilateral private execution."
+        ),
         reasons=[
             GroundedPoint(
                 claim="Daenerys was unarmed and not attacking Jon at the moment of the stabbing.",
@@ -75,9 +89,17 @@ def _valid_judge_ruling(mandatory_questions: list[str], *, verdict: str = "NOT J
                 guess_label="Uncertain projection from F4",
             ),
         ],
-        strongest_objection="With institutions collapsed and Drogon under her command, no trial was possible.",
-        response_to_objection="Institutional collapse still does not authorize secret execution by a trusted subordinate.",
-        doubt="Whether an immediate attack on Winterfell was already ordered rather than merely threatened.",
+        strongest_objection=(
+            "With institutions collapsed and Drogon under her command, no trial was possible."
+        ),
+        response_to_objection=(
+            "Institutional collapse still does not authorize "
+            "secret execution by a trusted subordinate."
+        ),
+        doubt=(
+            "Whether an immediate attack on Winterfell was already ordered "
+            "rather than merely threatened."
+        ),
     )
 
 
@@ -152,7 +174,9 @@ def test_judge_valid_and_verdict_enum_enforced() -> None:
 
     valid_analytical_ref = valid_ruling.model_copy(
         update={
-            "main_principle": "Drawing on Kant's Groundwork, universalizable maxims prohibit secret killing."
+            "main_principle": (
+                "Drawing on Kant's Groundwork, universalizable maxims prohibit secret killing."
+            )
         }
     )
     assert validate_judge_ruling(valid_analytical_ref, case, kant).passed is True
@@ -197,7 +221,9 @@ def test_mill_fabricated_numbers_rejected_while_qualitative_passes() -> None:
 
     qualitative = _valid_judge_ruling(mill.mandatory_questions, verdict="JUSTIFIED").model_copy(
         update={
-            "strongest_objection": "More mass killing was very likely given huge numbers already dead."
+            "strongest_objection": (
+                "More mass killing was very likely given huge numbers already dead."
+            )
         }
     )
     assert validate_judge_ruling(qualitative, case, mill).passed is True
@@ -210,7 +236,11 @@ def test_mill_fabricated_numbers_rejected_while_qualitative_passes() -> None:
     assert pct_res.violations[0].code == "FABRICATED_NUMERIC_PROBABILITY"
 
     lives_ruling = _valid_judge_ruling(mill.mandatory_questions).model_copy(
-        update={"response_to_objection": "Saving 500,000 lives outweighed the risk of civil conflict."}
+        update={
+            "response_to_objection": (
+                "Saving 500,000 lives outweighed the risk of civil conflict."
+            )
+        }
     )
     lives_res = validate_judge_ruling(lives_ruling, case, mill)
     assert lives_res.passed is False
@@ -272,7 +302,8 @@ def test_safe_parsers_handle_fences_malformed_json_and_schema_errors() -> None:
     assert parsed_adv is not None
     assert adv_res.passed is True
 
-    fenced_judge = f"```\n{json.dumps(_valid_judge_ruling(kant.mandatory_questions).model_dump())}\n```"
+    judge_json = json.dumps(_valid_judge_ruling(kant.mandatory_questions).model_dump())
+    fenced_judge = f"```\n{judge_json}\n```"
     parsed_judge, judge_res = parse_and_validate_judge(fenced_judge, case, kant)
     assert parsed_judge is not None
     assert judge_res.passed is True

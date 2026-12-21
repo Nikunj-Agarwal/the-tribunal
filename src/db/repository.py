@@ -225,7 +225,7 @@ def record_ledger_entry(
     error_code: str | None = None,
     created_at: datetime | None = None,
 ) -> LedgerEntryRecord:
-    """Append a financial ledger row and sync ``RunRecord.total_cost_usd`` in the same transaction."""
+    """Append a ledger row and sync ``RunRecord.total_cost_usd`` in the same transaction."""
     entry = LedgerEntryRecord(
         run_id=run_id,
         role_id=role_id,

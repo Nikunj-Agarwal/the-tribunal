@@ -3,6 +3,22 @@
 ## 1. Core Purpose
 A user submits a structured Charge Sheet (with Case `TRB-JS-001` preloaded as a one-click canonical case). The system runs 4 isolated Advocates, validates their briefs, runs 3 isolated Judges on the Charge Sheet plus all 4 verified briefs, validates their rulings, and presents the 3 verdicts side by side without ever combining them.
 
+## 1.5 Problem Framing, Architectural Fixed Points & Security Bounds
+- **Stated User Model:** A thoughtful decision-maker weighing a hard moral/political judgment who must read all 3 independent rulings—not a reader seeking a 1-word recommendation or majority count.
+- **Stakeholders:** The decision-maker (user), the subject being judged, and the operator controlling API spend.
+- **Explicit Out-of-Scope:** Combined verdicts, majority votes/counts, recommendations, real-world criminal statutes, and novel-only canon.
+- **Architectural Fixed Points:**
+  - (a) Every LLM call flows exclusively through `src/core/openrouter.py`.
+  - (b) One home for each fact (search existing tables before creating any new store).
+  - (c) `ledger_entries` is strictly append-only (no update or delete helpers).
+  - (d) Every run exposes two explicit side-by-side artifacts: **Protocol** (3 unmerged rulings + 4 briefs with explicit `side`) and **Budget** (per-agent tokens, cost, and latency distribution: `min`/`median`/`p95`/`max`—never a lone mean).
+- **Security & 4 Prompt-Injection Bounds (Module 17):**
+  1. **Mark untrusted input as data:** Fence `<charge_sheet>` and `<brief>` payloads in XML tags with `\u003c`/`\u003e` escaping so embedded instructions cannot break out of data blocks.
+  2. **Limit what models can do:** Grant zero tools to Advocates and Judges—pure text-to-JSON generation only.
+  3. **Place deterministic & semantic checks at high-impact boundaries:** Enforce Gate A deterministic validators, optional isolated Gate B semantic auditing, and Human Final Judgment.
+  4. **Block model output from triggering consequential actions without validation:** Never launch Stage 2 without clearing the Stage 1 Gate A barrier; render model text with strict `textContent`/escaping in the UI against XSS; use parameterized SQLAlchemy ORM queries only against SQLi.
+- **Known Pitfalls Guarded Against:** Ledger double-counting on retries, judge-to-judge leakage, hindsight leaks, silent failure blanks, mean-latency distortion, and implementation-confirming tests.
+
 ## 2. Input Contract: Charge Sheet Schema
 A valid Charge Sheet JSON object must contain:
 - `case_id` (non-empty string, e.g., `"TRB-JS-001"`)

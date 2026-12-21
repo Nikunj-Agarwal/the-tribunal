@@ -23,34 +23,40 @@
   - `src/core/gate_a.py` (deterministic schema, word-limit, 1-sentence, `F#` grounding, Arendt/Mill/impersonation/hindsight validators + safe JSON parsers).
   - `tests/test_isolation.py` & `tests/test_gate_a.py`.
 
-- [x] **Turn 3 — Database, Financial Ledger, Runtime Logging & OpenRouter Client** *(Verified — Fri 18 Dec, pending commit)*
+- [x] **Turn 3 — Database, Financial Ledger, Runtime Logging & OpenRouter Client** *(Commit `cbbe085`)*
   - `src/core/logging.py` (structured rotating runtime debug logger -> `logs/tribunal.log`, redacting API keys and tracebacks while preserving `caplog`).
   - `src/db/` (sync SQLAlchemy 2.0 `UTCDateTime` models for `cases`, `runs`, `agent_outputs`, `ledger_entries`, `human_judgments`; SQLite locally / Postgres via `DATABASE_URL` normalization and `Decimal` spend/budget guard).
   - `src/core/openrouter.py` (async `httpx` client with short-lived `session_factory` scopes never held across `await`, single fallback model chain, 1-to-1 deferred `usage.cost` ledger logging, 80%/100% budget cap enforcement, bounded violation-only Gate A retry without assistant echo).
   - Mocked unit tests passed (`38 passed` across 4 suites via in-memory SQLite + `MockTransport` + `tmp_path`); manual `src/scripts/smoke_openrouter.py` CLI ready pending `.env` key.
   - *Checkpoint safety line: repo is already Checkpoint-ready after Turn 3.*
 
-- [ ] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Sun 20 Dec)*
-  - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry; `simulate_failure_role` test hook).
-  - `src/api/` (`GET /api/cases/canonical`, `GET /api/models`, `POST/GET /api/runs`, `GET /api/runs/{id}/stream` SSE, `POST /api/runs/{id}/retry/{role_id}`, `POST /api/runs/{id}/human-judgment`).
+- [x] **Turn 3.5 — Checkpoint Polish: Linter Gate, Pre-Orchestration Coordination Design & Spec/Governance Alignment** *(Verified — Mon 22 Dec, pending commit)*
+  - Added `ruff>=0.14.0` linter (`[tool.ruff]`, `[tool.ruff.lint]`) to `pyproject.toml` and `src/scripts/pre_commit_check.py` + `tests/test_pre_commit.py`.
+  - Authored `docs/LESSONS_LEARNED.md` (reusable engineering rules from Turns 1–3) and `docs/COORDINATION_DESIGN.md` (5-part multi-agent coordination design written before Turn 4).
+  - Updated `SPEC.md` Section 1.5 (user model, fixed points, `Protocol` + `Budget` artifacts, 4 prompt-injection bounds, pitfalls) and `AGENTS.md` (branch-per-turn workflow, `ruff` + `pre_commit_check`, 5-heading Merge-Readiness Pack).
+  - Backfilled Turn 3 SHA `cbbe085` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
+
+- [ ] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Branch `turn-4-orchestrator-api`)*
+  - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict Gate A barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry; `simulate_failure_role` test hook).
+  - `src/api/` (`GET /api/cases/canonical`, `GET /api/models`, `POST/GET /api/runs` returning paired `protocol` + `budget` artifacts with latency `min`/`median`/`p95`/`max`, `GET /api/runs/{id}/stream` SSE `RunEventBus`, `POST /api/runs/{id}/retry/{role_id}`, `POST /api/runs/{id}/human-judgment`).
   - `tests/test_failure_modes.py` (failed advocate blocks Stage 2; failed judge leaves peers intact + loud `FAILED`; budget exceeded blocks paid calls).
 
-- [ ] **Turn 5 — Frontend UI Strictly Matching `DESIGN_SPEC.md`** *(Mon 21 Dec — Co-evolution polish before Checkpoint)*
-  - `src/static/index.html` + `src/static/app.js` served by FastAPI.
-  - Preloaded `TRB-JS-001` + Custom Charge Sheet editor, live 2-stage SSE progress board, 3 equal-width unmerged Judge columns with clickable `F1–F8` chips, 2×2 expandable Advocate grid, loud red `FAILED` cards + retry buttons, Human Judgment panel, Audit/Cost/Isolation Proof drawer.
+- [ ] **Turn 5 — Frontend UI Strictly Matching `DESIGN_SPEC.md`** *(Branch `turn-5-frontend-ui` — Co-evolution polish before Checkpoint)*
+  - `src/static/index.html` + `src/static/app.js` served by FastAPI (strict `textContent`/escaping against XSS).
+  - Preloaded `TRB-JS-001` + Custom Charge Sheet editor, live 2-stage SSE progress board, explicit side-by-side **Protocol** (3 equal-width unmerged Judge columns with clickable `F1–F8` chips + 2×2 expandable Advocate grid with `side`) and **Budget** (per-agent tokens, cost, latency `min`/`median`/`p95`/`max`) views, loud red `FAILED` cards + retry buttons, Human Judgment panel, and Isolation Proof drawer.
   - **22 Dec 12:00 IST — SUBMIT CHECKPOINT.**
 
-- [ ] **Turn 6 — Gate B Semantic Auditor, Critic Audit & HR Model Benchmarks** *(Tue 22 Dec)*
+- [ ] **Turn 6 — Gate B Semantic Auditor, Whole-Codebase Decay Audit & Model Benchmarks** *(Branch `turn-6-gate-b-audit-bench`)*
   - `src/core/gate_b.py` (isolated cheap model checking `must_admit`, `must_not`, subtle hindsight, guess labeling).
   - `evals/eval_order_bias.py` (defense-first vs. prosecution-first judge flip-rate check).
-  - `evals/eval_models.py` (3–5 runs comparing `economy` vs. `frontier_judges` on competence, p95 latency, and cost) -> documented in `docs/BENCHMARK.md`.
-  - Independent read-only Critic pass over full codebase against `SPEC.md` and Session 7–8 principles.
+  - `evals/eval_models.py` comparing `economy`, `frontier_judges`, and Stage 3 **`diverse_panel`** (rolled out `1 → 2 → 7` runs) on competence, latency distribution (`min`/`median`/`p95`/`max`), and cost → documented in `docs/BENCHMARK.md`.
+  - **Whole-Codebase Decay Audit:** Independent read-only Critic pass over the full codebase checking invariants, stale code/docs, security bounds, and test soundness against `SPEC.md` and `docs/COORDINATION_DESIGN.md`.
 
-- [ ] **Turn 7 — Security Hardening, Rate Limiting & Live Render Deployment** *(Wed 23 Dec)*
-  - IP rate limiting (`10 runs/hour/IP`), secret/header audit, CORS/XSS check on rendered LLM markdown/text (strict `textContent` / escaping — never unsafe `innerHTML`).
+- [ ] **Turn 7 — Security Hardening, Rate Limiting & Live Render Deployment** *(Branch `turn-7-security-render-deploy`)*
+  - IP rate limiting (`10 runs/hour/IP`), secret/header audit, CORS/XSS check on rendered LLM text (strict `textContent`/escaping), and parameterized SQLAlchemy ORM audit.
   - `render.yaml` / `Dockerfile` + deploy to Render Free Web Service + Render Free PostgreSQL.
-  - End-to-end live verification in incognito browser (canonical run, custom charge sheet, simulated Judge B failure, reload persistence).
+  - End-to-end live verification in incognito browser (canonical run, custom charge sheet, simulated Judge B failure, `protocol` + `budget` inspection, reload persistence).
 
-- [ ] **Turn 8 — Audience-Scoped `README.md` & Final Audit** *(Thu 24 Dec)*
-  - Concise `README.md` (named audience: course reviewer / engineer; live URL, architecture diagram, local setup, links to `SPEC.md`, `DESIGN_SPEC.md`, `DECISIONS.md`, `AUDIT_TRAIL.md`, `BENCHMARK.md`).
+- [ ] **Turn 8 — Audience-Scoped `README.md` & Final Audit** *(Branch `turn-8-readme-final-audit`)*
+  - Concise `README.md` (named audience: course reviewer / engineer; live URL, architecture diagram, local setup, links to `SPEC.md`, `DESIGN_SPEC.md`, `docs/COORDINATION_DESIGN.md`, `docs/LESSONS_LEARNED.md`, `docs/DECISIONS.md`, `docs/AUDIT_TRAIL.md`, `docs/BENCHMARK.md`).
   - Fresh-clone setup verification + final tag + **24 Dec 23:59 IST FINAL SUBMISSION**.

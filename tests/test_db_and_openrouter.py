@@ -43,8 +43,6 @@ from src.db import (
     AgentOutputRecord,
     CaseRecord,
     HumanJudgmentRecord,
-    LedgerEntryRecord,
-    RunRecord,
     create_db_engine,
     create_run,
     create_session_factory,
@@ -118,7 +116,9 @@ def _valid_advocate_payload(*, closing_words: int = 12) -> dict[str, Any]:
             ),
         ],
         strongest_point_against="Daenerys was unarmed and posed no immediate threat in the room.",
-        rebuttal_to_strongest_point="Waiting until Drogon flew again would remove any chance to stop her.",
+        rebuttal_to_strongest_point=(
+            "Waiting until Drogon flew again would remove any chance to stop her."
+        ),
         doubt="What if Tyrion or Sansa could have arranged a peaceful restraint first?",
         closing=closing,
     ).model_dump(mode="json")
@@ -153,8 +153,12 @@ def _valid_judge_payload(
                 guess_label="Uncertain projection from F4",
             ),
         ],
-        strongest_objection="With institutions collapsed and Drogon under her command, no trial existed.",
-        response_to_objection="Institutional collapse still does not authorize secret unilateral killing.",
+        strongest_objection=(
+            "With institutions collapsed and Drogon under her command, no trial existed."
+        ),
+        response_to_objection=(
+            "Institutional collapse still does not authorize secret unilateral killing."
+        ),
         doubt="Whether an immediate attack on Winterfell had already been ordered.",
     ).model_dump(mode="json")
 
@@ -243,9 +247,13 @@ def test_secret_redaction_in_log_file_and_exception_tracebacks(
     logger = get_logger(logger_name)
     try:
         with caplog.at_level(logging.DEBUG, logger=logger_name):
-            configure_logging(log_file=log_path, console_level=logging.INFO, file_level=logging.DEBUG)
+            configure_logging(
+                log_file=log_path, console_level=logging.INFO, file_level=logging.DEBUG
+            )
             # Re-calling configure_logging must replace managed handlers without clobbering caplog.
-            configure_logging(log_file=log_path, console_level=logging.INFO, file_level=logging.DEBUG)
+            configure_logging(
+                log_file=log_path, console_level=logging.INFO, file_level=logging.DEBUG
+            )
 
             logger.info("Using OPENROUTER_API_KEY=%s", env_secret)
             logger.info("Header Authorization: Bearer %s", bearer_secret)
@@ -699,7 +707,7 @@ async def test_budget_guard_blocks_run_daily_and_lifetime_caps_with_zero_http_ca
     finally:
         daily_engine.dispose()
 
-    # 4d) Lifetime system cap (>= $4.00 across past UTC days) blocks independently ($0 daily, $0 run)
+    # 4d) Lifetime cap (>= $4.00 across past UTC days) blocks independently ($0 daily, $0 run)
     life_engine = create_db_engine("sqlite:///:memory:")
     init_db(life_engine)
     life_db = create_session_factory(life_engine)
@@ -762,8 +770,14 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
             }
         }
     )
-    assert resolve_model_selection(custom_cfg, "economy", "advocate", "jon_snow") == override_selection
-    assert resolve_model_selection(custom_cfg, "economy", "advocate", "tyrion_lannister") == cfg.presets["economy"].advocate
+    assert (
+        resolve_model_selection(custom_cfg, "economy", "advocate", "jon_snow")
+        == override_selection
+    )
+    assert (
+        resolve_model_selection(custom_cfg, "economy", "advocate", "tyrion_lannister")
+        == cfg.presets["economy"].advocate
+    )
     with pytest.raises(OpenRouterConfigError):
         resolve_model_selection(cfg, "nonexistent_preset", "advocate", "jon_snow")
 
@@ -883,7 +897,9 @@ async def test_model_fallback_recovers_on_retryable_errors(
     transport, recorded = _build_mock_transport(
         [
             primary_step,
-            _ok_completion(_valid_advocate_payload(), prompt_tokens=150, completion_tokens=75, cost=0.0031),
+            _ok_completion(
+                _valid_advocate_payload(), prompt_tokens=150, completion_tokens=75, cost=0.0031
+            ),
         ]
     )
     client = _make_client(memory_db, assets, transport)
@@ -983,7 +999,9 @@ async def test_gate_a_retry_recovers_without_echoing_invalid_assistant_text(
     adv_transport, adv_recorded = _build_mock_transport(
         [
             _ok_completion(bad_adv, prompt_tokens=100, completion_tokens=50, cost=0.0010),
-            _ok_completion(_valid_advocate_payload(), prompt_tokens=120, completion_tokens=60, cost=0.0015),
+            _ok_completion(
+                _valid_advocate_payload(), prompt_tokens=120, completion_tokens=60, cost=0.0015
+            ),
         ]
     )
     adv_client = _make_client(memory_db, assets, adv_transport)

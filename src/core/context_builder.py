@@ -129,13 +129,15 @@ def build_advocate_messages(
         '      "claim": "Non-empty argument point.",\n'
         f'      "fact_ids": ["F1"], // >= 1 valid ID from: [{fact_ids}]\n'
         '      "contains_prediction": false,\n'
-        '      "guess_label": null // non-empty string required whenever contains_prediction is true\n'
+        '      "guess_label": null '
+        "// non-empty string required whenever contains_prediction is true\n"
         "    }\n"
         "  ],\n"
         '  "strongest_point_against": "Fair statement of the strongest counterargument.",\n'
         '  "rebuttal_to_strongest_point": "Your direct answer to that counterargument.",\n'
         '  "doubt": "One unclear fact or what-if that could change the outcome.",\n'
-        '  "closing": "Final closing argument in 120 words or fewer leaving the verdict to the judges."\n'
+        '  "closing": "Final closing argument in 120 words or fewer '
+        'leaving the verdict to the judges."\n'
         "}"
     )
 
@@ -198,7 +200,8 @@ def build_judge_messages(
         f"Analytical Framework: {role.framework_thinker}",
         f"Main Focus: {role.main_focus}",
         f"Books & Working Principles:\n{books_block}",
-        f"Mandatory Questions (must answer ALL {len(role.mandatory_questions)} in question_analysis BEFORE choosing verdict):\n{questions_block}",
+        f"Mandatory Questions (must answer ALL {len(role.mandatory_questions)} "
+        f"in question_analysis BEFORE choosing verdict):\n{questions_block}",
         f"What Matters Most: {role.what_matters_most}",
         f"Limits: {role.limits}",
         f"Ruling Instructions: {role.ruling_instructions}",
@@ -210,7 +213,8 @@ def build_judge_messages(
         "REQUIRED JSON OUTPUT SCHEMA (JudgeRuling — keep question_analysis BEFORE verdict):\n"
         "{\n"
         '  "question_analysis": [\n'
-        f"    // EXACTLY {len(role.mandatory_questions)} entries answering each mandatory question in order:\n"
+        f"    // EXACTLY {len(role.mandatory_questions)} entries "
+        "answering each mandatory question in order:\n"
         '    {"question": "Mandatory question text", "analysis": "Detailed framework analysis"}\n'
         "  ],\n"
         f'  "verdict": {allowed_verdicts},\n'
@@ -233,7 +237,8 @@ def build_judge_messages(
     system_content = "\n\n".join(
         [
             _SHARED_EVIDENCE_PREFIX
-            + "\n6. JUDGE INDEPENDENCE: Issue your own independent ruling. Never refer to or speculate about other judges.",
+            + "\n6. JUDGE INDEPENDENCE: Issue your own independent ruling. "
+            "Never refer to or speculate about other judges.",
             "\n".join(role_lines),
             output_contract,
         ]
