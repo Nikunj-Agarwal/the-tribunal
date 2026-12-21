@@ -30,11 +30,16 @@
   - Mocked unit tests passed (`38 passed` across 4 suites via in-memory SQLite + `MockTransport` + `tmp_path`); manual `src/scripts/smoke_openrouter.py` CLI ready pending `.env` key.
   - *Checkpoint safety line: repo is already Checkpoint-ready after Turn 3.*
 
-- [x] **Turn 3.5 — Checkpoint Polish: Linter Gate, Pre-Orchestration Coordination Design & Spec/Governance Alignment** *(Verified — Mon 22 Dec, pending commit)*
+- [x] **Turn 3.5 — Checkpoint Polish: Linter Gate, Pre-Orchestration Coordination Design & Spec/Governance Alignment** *(Commit `9c5946a`)*
   - Added `ruff>=0.14.0` linter (`[tool.ruff]`, `[tool.ruff.lint]`) to `pyproject.toml` and `src/scripts/pre_commit_check.py` + `tests/test_pre_commit.py`.
   - Authored `docs/LESSONS_LEARNED.md` (reusable engineering rules from Turns 1–3) and `docs/COORDINATION_DESIGN.md` (5-part multi-agent coordination design written before Turn 4).
   - Updated `SPEC.md` Section 1.5 (user model, fixed points, `Protocol` + `Budget` artifacts, 4 prompt-injection bounds, pitfalls) and `AGENTS.md` (branch-per-turn workflow, `ruff` + `pre_commit_check`, 5-heading Merge-Readiness Pack).
   - Backfilled Turn 3 SHA `cbbe085` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
+
+- [x] **Turn 3.6 — Checkpoint Fix: `README.md` & `CLAUDE.md`** *(Verified — Mon 22 Dec, pending commit)*
+  - Added concise, audience-scoped `README.md` (overview, Python 3.12 setup, offline verification table, current status, and navigation links to all 9 docs; zero hallucinated server commands).
+  - Added minimal `CLAUDE.md` loading `@AGENTS.md` without duplicating rules.
+  - Backfilled Turn 3.5 SHA `9c5946a` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
 
 - [ ] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Branch `turn-4-orchestrator-api`)*
   - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict Gate A barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry; `simulate_failure_role` test hook).

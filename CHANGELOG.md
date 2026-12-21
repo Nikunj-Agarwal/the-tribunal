@@ -4,6 +4,22 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 03.6 — 2026-12-22 00:32 IST — Checkpoint Fix: `README.md` & `CLAUDE.md`
+#### Added
+- `README.md` (67 lines): concise, audience-scoped entry point for course reviewers and engineers covering overview, Python 3.12 setup (`--retries 1 --timeout 3` pip note + `.env.example` copy), Windows/Unix verification commands (`validate_assets`, `pytest -v`, `mypy --strict src`, `ruff check src tests`, `pre_commit_check`, manual `smoke_openrouter`), truthful Turn 1–3.5 build status, and navigation table linking all 9 governance/design docs.
+- `CLAUDE.md`: minimal adapter importing `@AGENTS.md` and pointing to `docs/LESSONS_LEARNED.md` with zero duplicated rules.
+- `docs/history/2026-12-22_0032_turn-03-6_readme-and-claude-md.md`: 5-heading Merge-Readiness Pack record for Turn 3.6.
+
+#### Changed
+- `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`: backfilled Turn 3.5 commit SHA `9c5946a` and logged Turn 3.6 (`[x]`, SHA `PENDING`).
+
+#### Verified
+- `.venv\Scripts\python.exe -m ruff check src tests`: `All checks passed!` (exit `0`)
+- `.venv\Scripts\python.exe -m mypy --strict src`: `Success: no issues found in 16 source files` (exit `0`)
+- `.venv\Scripts\python.exe -m pytest -v`: `41 passed in 0.73s` (exit `0`)
+- `.venv\Scripts\python.exe -m src.scripts.validate_assets`: `All 9 asset checks passed.` (exit `0`)
+- `.venv\Scripts\python.exe -m src.scripts.pre_commit_check`: `PASS` on Staged Secret Scan (0 staged files), `ruff`, `mypy --strict`, and `validate_assets` (exit `0`)
+
 ### Turn 03.5 — 2026-12-22 00:09 IST — Checkpoint Polish, Linter Gate & Pre-Orchestration Coordination Design
 #### Added
 - `pyproject.toml`: added `ruff>=0.14.0` to `[project.optional-dependencies] dev` (installed `ruff-0.17.8` in `.venv`) plus `[tool.ruff]` (`target-version = "py312"`, `line-length = 100`, `exclude = [".venv", "data", "reference"]`) and `[tool.ruff.lint]` (`select = ["E", "W", "F", "I", "B"]`).
