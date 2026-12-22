@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Sequence
 
 from dotenv import load_dotenv
 
-from src.core.assets import load_asset_bundle
+from src.core.assets import load_asset_bundle, load_models_config
 from src.core.logging import configure_logging, redact_secrets
 from src.core.openrouter import BudgetExceededError, OpenRouterClient, OpenRouterError
 from src.db.repository import (
@@ -26,7 +28,7 @@ from src.db.session import (
 )
 
 
-async def _execute_smoke() -> int:
+async def _execute_smoke(preset_name: str) -> int:
     load_dotenv()
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
@@ -51,7 +53,7 @@ async def _execute_smoke() -> int:
         run_record = create_run(
             session,
             case_record_id=case_record.id,
-            preset_name="economy",
+            preset_name=preset_name,
             gate_b_enabled=False,
             status="RUNNING_STAGE_1",
         )
@@ -67,7 +69,7 @@ async def _execute_smoke() -> int:
         result = await client.call_advocate(
             canonical_case,
             jon_role,
-            preset_name="economy",
+            preset_name=preset_name,
             run_id=run_id,
         )
     except BudgetExceededError as exc:
@@ -99,7 +101,7 @@ async def _execute_smoke() -> int:
         persisted_run = get_run(session, run_id)
         ledger_rows = list_ledger_entries(session, run_id=run_id)
 
-    print(f"run_id={run_id}")
+    print(f"run_id={run_id} preset={preset_name}")
     print(f"role_id={result.role_id} role_version={result.role_version} model_id={result.model_id}")
     print(f"status={result.status} attempt_count={result.attempt_count}")
     print(f"tokens_in={result.total_tokens_in}")
@@ -127,9 +129,17 @@ async def _execute_smoke() -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for manual live OpenRouter smoke check."""
-    return asyncio.run(_execute_smoke())
+    parser = argparse.ArgumentParser(description="Run one live OpenRouter advocate call.")
+    parser.add_argument(
+        "--preset",
+        choices=sorted(load_models_config().data.presets),
+        default="free",
+        help="model preset to route through (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    return asyncio.run(_execute_smoke(args.preset))
 
 
 if __name__ == "__main__":

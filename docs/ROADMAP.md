@@ -36,15 +36,19 @@
   - Updated `SPEC.md` Section 1.5 (user model, fixed points, `Protocol` + `Budget` artifacts, 4 prompt-injection bounds, pitfalls) and `AGENTS.md` (branch-per-turn workflow, `ruff` + `pre_commit_check`, 5-heading Merge-Readiness Pack).
   - Backfilled Turn 3 SHA `cbbe085` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
 
-- [x] **Turn 3.6 — Checkpoint Fix: `README.md` & `CLAUDE.md`** *(Verified — Mon 22 Dec, pending commit)*
+- [x] **Turn 3.6 — Checkpoint Fix: `README.md` & `CLAUDE.md`** *(Commit `c0cd650`)*
   - Added concise, audience-scoped `README.md` (overview, Python 3.12 setup, offline verification table, current status, and navigation links to all 9 docs; zero hallucinated server commands).
   - Added minimal `CLAUDE.md` loading `@AGENTS.md` without duplicating rules.
   - Backfilled Turn 3.5 SHA `9c5946a` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
 
-- [ ] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Branch `turn-4-orchestrator-api`)*
-  - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict Gate A barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry; `simulate_failure_role` test hook).
-  - `src/api/` (`GET /api/cases/canonical`, `GET /api/models`, `POST/GET /api/runs` returning paired `protocol` + `budget` artifacts with latency `min`/`median`/`p95`/`max`, `GET /api/runs/{id}/stream` SSE `RunEventBus`, `POST /api/runs/{id}/retry/{role_id}`, `POST /api/runs/{id}/human-judgment`).
-  - `tests/test_failure_modes.py` (failed advocate blocks Stage 2; failed judge leaves peers intact + loud `FAILED`; budget exceeded blocks paid calls).
+- [x] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Branch `turn-4-orchestrator-api`, verified — pending commit)*
+  - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict Gate A barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry preserving `simulate_failure_role`; bounded `RunEventBus`; zero DB sessions across `await`).
+  - `src/core/analytics.py` (pure `BudgetMetrics`, `Decimal`-summed costs, `LatencyDistribution` with `min`/`median`/`p95`/`max` and no `mean_ms`, excluding `BUDGET_BLOCKED`).
+  - `"free"` preset in `config/models.json` (`ADR-006`, `reasoning_effort: "low"` for `z-ai/glm-5.3:free`, judge `max_tokens=8192`, `openrouter/free` fallback, actual returned `model` capture, optional `OPENROUTER_BASE_URL` override, `OpenRouterClient.aclose()`, and `on_status` callback).
+  - `src/api/` (`GET /health`, `GET /` placeholder, `GET /api/cases/canonical`, `GET /api/models`, `POST/GET /api/runs` returning paired `protocol` + `budget` artifacts with pre-run `402` guard, `GET /api/runs/{id}/stream` SSE `RunEventBus`, `POST /api/runs/{id}/retry/{role_id}`, `POST /api/runs/{id}/human-judgment`, IP rate limiting with `TRUSTED_PROXY_HOPS`).
+  - `tests/test_failure_modes.py` (12 offline mocked async tests covering happy path, Stage 1 barrier, `simulate_failure_role`, pre-run/mid-run budget caps, prompt/SQLi safety, SSE streaming, human judgment validation, and rate limiting; `57 passed, 2 warnings`).
+  - Backfilled Turn 3.6 SHA `c0cd650` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
+  - Critic hardening pass: fixed audit findings B1–B5 and I1–I10 (interrupted-run recovery, budget reservations, strict 1-to-1 ledger, input limits, SSE cleanup); `119 passed`, zero warnings.
 
 - [ ] **Turn 5 — Frontend UI Strictly Matching `DESIGN_SPEC.md`** *(Branch `turn-5-frontend-ui` — Co-evolution polish before Checkpoint)*
   - `src/static/index.html` + `src/static/app.js` served by FastAPI (strict `textContent`/escaping against XSS).

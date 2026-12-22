@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,6 +40,7 @@ from src.core.schemas import (
     ModelSelection,
     QuestionAnalysis,
 )
+from src.core.text_safety import sanitize_text_for_db
 from src.db import (
     AgentOutputRecord,
     CaseRecord,
@@ -537,6 +539,7 @@ def _build_mock_transport(
 def _ok_completion(
     content_obj: dict[str, Any] | str,
     *,
+    model: str | None = None,
     prompt_tokens: int = 120,
     completion_tokens: int = 60,
     cost: float | None = 0.0025,
@@ -548,6 +551,8 @@ def _ok_completion(
         "id": "chatcmpl-mock-001",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content_str}}],
     }
+    if model is not None:
+        payload["model"] = model
     if not omit_usage:
         usage: dict[str, Any] = {
             "prompt_tokens": prompt_tokens,
@@ -808,6 +813,20 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
                 completion_tokens=55,
                 omit_cost_key=True,
             ),
+            _ok_completion(
+                _valid_advocate_payload(),
+                prompt_tokens=1,
+                completion_tokens=1,
+                cost=None,
+            ),
+            # The provider echoes a slug without ":free"; the requested slug still decides.
+            _ok_completion(
+                _valid_advocate_payload(),
+                model="nvidia/nemotron-3.5-super-vl",
+                prompt_tokens=500,
+                completion_tokens=500,
+                cost=None,
+            ),
         ]
     )
     client = _make_client(memory_db, assets, transport)
@@ -831,16 +850,24 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
         missing_cost_res = await client.call_advocate(
             case, jon, preset_name="economy", run_id=run_id
         )
+        tiny_cost_res = await client.call_advocate(
+            case, jon, preset_name="economy", run_id=run_id
+        )
+        free_cost_res = await client.call_advocate(case, jon, preset_name="free", run_id=run_id)
 
+    # Paid models without usage.cost are priced at $1/M input + $3/M output tokens.
     assert none_cost_res.status == "PASSED"
-    assert none_cost_res.total_cost_usd == 0.0
+    assert none_cost_res.total_cost_usd == pytest.approx(0.00025)
     assert missing_cost_res.status == "PASSED"
-    assert missing_cost_res.total_cost_usd == 0.0
+    assert missing_cost_res.total_cost_usd == pytest.approx(0.000275)
+    assert tiny_cost_res.total_cost_usd == pytest.approx(0.0001)
+    assert free_cost_res.status == "PASSED"
+    assert free_cost_res.total_cost_usd == 0.0
 
     cost_warnings = [rec for rec in caplog.records if "usage.cost" in rec.message]
-    assert len(cost_warnings) == 2
+    assert len(cost_warnings) == 4
 
-    assert len(recorded) == 4
+    assert len(recorded) == 6
     adv_req, judge_req = recorded[0], recorded[1]
 
     for req in (adv_req, judge_req):
@@ -849,13 +876,14 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
         assert req.headers["x-title"] == "The Tribunal"
         assert req.headers["content-type"] == "application/json"
         assert req.body["response_format"] == {"type": "json_object"}
-        assert req.body["max_tokens"] == 4096
         assert req.body["usage"] == {"include": True}
 
+    assert adv_req.body["max_tokens"] == 4096
     assert adv_req.body["model"] == cfg.presets["frontier_judges"].advocate.primary
     assert adv_req.body["temperature"] == 0.3
     assert adv_req.timeout == {"connect": 45.0, "read": 45.0, "write": 45.0, "pool": 45.0}
 
+    assert judge_req.body["max_tokens"] == 8192
     assert judge_req.body["model"] == cfg.presets["frontier_judges"].judge.primary
     assert judge_req.body["temperature"] == 0.1
     assert judge_req.timeout == {"connect": 60.0, "read": 60.0, "write": 60.0, "pool": 60.0}
@@ -863,11 +891,9 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
     with session_scope(memory_db) as session:
         run_rec = get_run(session, run_id)
         assert run_rec is not None
-        assert run_rec.total_cost_usd == pytest.approx(0.0227)
+        assert run_rec.total_cost_usd == pytest.approx(0.0227 + 0.000625)
         entries = list_ledger_entries(session, run_id=run_id)
-        assert len(entries) == 4
-        assert entries[2].cost_usd == 0.0
-        assert entries[3].cost_usd == 0.0
+        assert [e.cost_usd for e in entries[2:]] == pytest.approx([0.00025, 0.000275, 0.0001, 0.0])
 
 
 # ---------------------------------------------------------------------------
@@ -1208,3 +1234,436 @@ async def test_explicit_one_to_one_ledger_accuracy_combined_fallback_and_gate_a_
         assert sum(e.cost_usd for e in ledger_entries) == pytest.approx(run_rec.total_cost_usd)
         assert run_rec.total_cost_usd == pytest.approx(0.0055)
 
+
+# ---------------------------------------------------------------------------
+# 9. Free-Tier Reasoning Effort, Base URL Override, Actual Model & on_status
+# ---------------------------------------------------------------------------
+
+
+async def test_reasoning_effort_payload_for_free_judge_and_omitted_when_none(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    case = assets.canonical_case.data
+    jon = assets.advocates["jon_snow"].data
+    kant = assets.judges["judge_a_kant"].data
+    briefs = _all_valid_briefs()
+    run_id = _create_run_in_db(memory_db, assets, preset_name="free")
+
+    transport, recorded = _build_mock_transport(
+        [
+            _ok_completion(_valid_judge_payload(kant.mandatory_questions), cost=0.0),
+            _ok_completion(_valid_advocate_payload(), cost=0.0),
+        ]
+    )
+    client = _make_client(memory_db, assets, transport)
+
+    judge_res = await client.call_judge(case, briefs, kant, preset_name="free", run_id=run_id)
+    adv_res = await client.call_advocate(case, jon, preset_name="free", run_id=run_id)
+
+    assert judge_res.status == "PASSED"
+    assert adv_res.status == "PASSED"
+    assert len(recorded) == 2
+    assert recorded[0].body["model"] == "z-ai/glm-5.3:free"
+    assert recorded[0].body["reasoning"] == {"effort": "low"}
+    assert recorded[0].body["max_tokens"] == 8192
+    assert "reasoning" not in recorded[1].body
+    assert recorded[1].body["max_tokens"] == 4096
+
+
+def test_openrouter_base_url_env_override_and_validation(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "http://localhost:11434/v1/")
+    client_v1 = OpenRouterClient(
+        session_factory=memory_db,
+        models_config=assets.models_config.data,
+        api_key="sk-or-test-key",
+    )
+    assert client_v1.completions_url == "http://localhost:11434/v1/chat/completions"
+    assert client_v1.base_url == "http://localhost:11434/v1"
+
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "https://proxy.example.com/api/v1/chat/completions/")
+    client_full = OpenRouterClient(
+        session_factory=memory_db,
+        models_config=assets.models_config.data,
+        api_key="sk-or-test-key",
+    )
+    assert client_full.completions_url == "https://proxy.example.com/api/v1/chat/completions"
+    assert client_full.base_url == "https://proxy.example.com/api/v1"
+
+    for invalid_url in (
+        "ftp://bad.example.com/v1",
+        "not-a-url",
+        "https:///missing-host",
+        "http://proxy.example.com/v1",
+        "http://169.254.169.254/latest",
+        "http://localhost.evil.example/v1",
+        "https://user:hunter2@proxy.example.com/v1",
+        "https://proxy.example.com/v1?key=hunter2",
+        "https://proxy.example.com/v1#hunter2",
+        "https://proxy.example.com:notaport/v1",
+    ):
+        monkeypatch.setenv("OPENROUTER_BASE_URL", invalid_url)
+        with pytest.raises(OpenRouterConfigError) as exc_info:
+            OpenRouterClient(
+                session_factory=memory_db,
+                models_config=assets.models_config.data,
+                api_key="sk-or-test-key",
+            )
+        assert exc_info.value.error_code == "INVALID_BASE_URL"
+        assert "hunter2" not in str(exc_info.value)
+
+    for loopback_url in ("http://127.0.0.1:8080/v1", "http://[::1]:8080/v1"):
+        monkeypatch.setenv("OPENROUTER_BASE_URL", loopback_url)
+        loopback_client = OpenRouterClient(
+            session_factory=memory_db,
+            models_config=assets.models_config.data,
+            api_key="sk-or-test-key",
+        )
+        assert loopback_client.base_url == loopback_url
+
+
+async def test_actual_returned_model_recorded_in_ledger_and_result(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    case = assets.canonical_case.data
+    jon = assets.advocates["jon_snow"].data
+    run_id = _create_run_in_db(memory_db, assets, preset_name="free")
+    returned_model = "meta-llama/llama-4-scout:free"
+
+    transport, _ = _build_mock_transport(
+        [
+            _error_response(503, "Primary busy"),
+            _ok_completion(
+                _valid_advocate_payload(),
+                model=returned_model,
+                prompt_tokens=140,
+                completion_tokens=70,
+                cost=0.0,
+            ),
+            _ok_completion(
+                _valid_advocate_payload(),
+                model=returned_model,
+                prompt_tokens=90,
+                completion_tokens=45,
+                cost=0.0,
+            ),
+        ]
+    )
+    client = _make_client(memory_db, assets, transport)
+
+    res = await client.call_advocate(case, jon, preset_name="free", run_id=run_id)
+    assert res.status == "PASSED"
+    assert res.model_id == returned_model
+
+    raw = await client.chat_completion(
+        [{"role": "user", "content": "ping"}],
+        preset_name="free",
+        stage="advocate",
+        role_id="jon_snow",
+        run_id=run_id,
+    )
+    assert raw.model_id == returned_model
+
+    with session_scope(memory_db) as session:
+        entries = list_ledger_entries(session, run_id=run_id)
+        assert [(e.model_id, e.status) for e in entries] == [
+            ("nvidia/nemotron-3.5-super-vl:free", "RETRIED"),
+            (returned_model, "SUCCEEDED"),
+            (returned_model, "SUCCEEDED"),
+        ]
+
+
+async def test_on_status_emits_expected_sequence_across_gate_a_retry(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    case = assets.canonical_case.data
+    jon = assets.advocates["jon_snow"].data
+    run_id = _create_run_in_db(memory_db, assets, preset_name="economy")
+    events: list[tuple[str, int]] = []
+
+    async def _record_status(status: str, attempt: int) -> None:
+        events.append((status, attempt))
+
+    transport, _ = _build_mock_transport(
+        [
+            _ok_completion(_valid_advocate_payload(closing_words=125), cost=0.001),
+            _ok_completion(_valid_advocate_payload(closing_words=12), cost=0.001),
+        ]
+    )
+    client = _make_client(memory_db, assets, transport)
+    await client.aclose()
+
+    result = await client.call_advocate(
+        case,
+        jon,
+        preset_name="economy",
+        run_id=run_id,
+        on_status=_record_status,
+    )
+    assert result.status == "PASSED"
+    assert result.attempt_count == 2
+    assert events == [
+        ("RUNNING", 1),
+        ("VALIDATING", 1),
+        ("RETRYING", 1),
+        ("RUNNING", 2),
+        ("VALIDATING", 2),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 10. One HTTP Call == One Ledger Row Under Hostile Output, Errors & Cancellation
+# ---------------------------------------------------------------------------
+
+
+def _ledger_rows(memory_db: sessionmaker[Session], run_id: str) -> list[tuple[str, str | None]]:
+    with session_scope(memory_db) as session:
+        return [(e.status, e.error_code) for e in list_ledger_entries(session, run_id=run_id)]
+
+
+@pytest.mark.parametrize(
+    "hostile_output",
+    ['{"position": ' + "9" * 5000 + "}", "[" * 100_000],
+    ids=["5000-digit-int", "deep-nesting"],
+)
+async def test_unparseable_model_output_is_invalid_json_with_one_row_per_call(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    hostile_output: str,
+) -> None:
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport([_ok_completion(hostile_output)] * 3)
+    client = _make_client(memory_db, assets, transport)
+
+    result = await client.call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+    assert result.status == "FAILED"
+    assert result.error_code == "INVALID_JSON"
+    assert len(recorded) == 3
+    assert _ledger_rows(memory_db, run_id) == [
+        ("RETRIED", "INVALID_JSON"),
+        ("RETRIED", "INVALID_JSON"),
+        ("FAILED", "INVALID_JSON"),
+    ]
+
+
+async def test_status_callback_errors_never_abort_a_billed_call(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    def _broken_callback(status: str, attempt: int) -> None:
+        raise RuntimeError(f"cannot report {status} {attempt}")
+
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, _ = _build_mock_transport([_ok_completion(_valid_advocate_payload())])
+    result = await _make_client(memory_db, assets, transport).call_advocate(
+        assets.canonical_case.data,
+        assets.advocates["jon_snow"].data,
+        run_id=run_id,
+        on_status=_broken_callback,
+    )
+    assert result.status == "PASSED"
+    assert _ledger_rows(memory_db, run_id) == [("SUCCEEDED", None)]
+
+
+async def test_non_transport_request_error_fails_loudly_with_one_row(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport([httpx.DecodingError("corrupt gzip body")])
+    result = await _make_client(memory_db, assets, transport).call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+    assert result.status == "FAILED"
+    assert result.error_code == "OPENROUTER_TRANSPORT_ERROR"
+    assert len(recorded) == 1
+    assert _ledger_rows(memory_db, run_id) == [("FAILED", "OPENROUTER_TRANSPORT_ERROR")]
+
+
+@pytest.mark.parametrize("cancel_during", ["http", "validation"])
+async def test_cancellation_writes_one_cancelled_row_and_releases_reservation(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    cancel_during: str,
+) -> None:
+    reached = asyncio.Event()
+
+    async def _hang() -> None:
+        reached.set()
+        await asyncio.Event().wait()
+
+    async def _handler(_: httpx.Request) -> httpx.Response:
+        if cancel_during == "http":
+            await _hang()
+        return _ok_completion(_valid_advocate_payload(), cost=0.0025)
+
+    async def _on_status(status: str, _: int) -> None:
+        if status == "VALIDATING":
+            await _hang()
+
+    run_id = _create_run_in_db(memory_db, assets)
+    client = _make_client(memory_db, assets, httpx.MockTransport(_handler))
+    task = asyncio.create_task(
+        client.call_advocate(
+            assets.canonical_case.data,
+            assets.advocates["jon_snow"].data,
+            run_id=run_id,
+            on_status=_on_status,
+        )
+    )
+    await asyncio.wait_for(reached.wait(), timeout=5.0)
+    assert len(client._reservations) == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert client._reservations == {}
+    with session_scope(memory_db) as session:
+        entries = list_ledger_entries(session, run_id=run_id)
+        assert [e.status for e in entries] == ["CANCELLED"]
+        # A response that arrived before cancellation is billed at its real cost.
+        assert entries[0].cost_usd == (0.0025 if cancel_during == "validation" else 0.0)
+
+
+async def test_total_deadline_stops_a_slow_drip_body(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    class _DripStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                yield b" "
+                await asyncio.sleep(0.01)
+
+    client = OpenRouterClient(
+        session_factory=memory_db,
+        models_config=assets.models_config.data,
+        api_key="sk-or-test-key-000111222",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=_DripStream())),
+        advocate_timeout_s=0.1,
+    )
+    run_id = _create_run_in_db(memory_db, assets)
+    result = await asyncio.wait_for(
+        client.call_advocate(
+            assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+        ),
+        timeout=5.0,
+    )
+    assert result.status == "FAILED"
+    assert result.error_code == "OPENROUTER_TIMEOUT"
+    assert _ledger_rows(memory_db, run_id) == [
+        ("RETRIED", "OPENROUTER_TIMEOUT"),
+        ("FAILED", "OPENROUTER_TIMEOUT"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_error"),
+    [
+        ({"error": {"message": "upstream died"}}, "OPENROUTER_API_ERROR"),
+        ({"choices": []}, "MISSING_CHOICES"),
+    ],
+)
+@pytest.mark.parametrize("via_fallback", [False, True])
+async def test_http_200_errors_record_the_actual_model(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    body: dict[str, Any],
+    expected_error: str,
+    via_fallback: bool,
+) -> None:
+    actual_model = "vendor/actual-model"
+    payload = {"model": actual_model, "usage": {"cost": 0.001}, **body}
+    steps: list[_TransportStep] = [httpx.Response(200, json=payload)]
+    if via_fallback:
+        steps.insert(0, _error_response(503))
+    run_id = _create_run_in_db(memory_db, assets, preset_name="free")
+    transport, _ = _build_mock_transport(steps)
+    result = await _make_client(memory_db, assets, transport).call_advocate(
+        assets.canonical_case.data,
+        assets.advocates["jon_snow"].data,
+        preset_name="free",
+        run_id=run_id,
+    )
+    assert result.status == "FAILED"
+    assert result.model_id == actual_model
+    with session_scope(memory_db) as session:
+        last = list_ledger_entries(session, run_id=run_id)[-1]
+        assert (last.model_id, last.status, last.error_code) == (
+            actual_model,
+            "FAILED",
+            expected_error,
+        )
+
+
+async def test_error_details_are_redacted_before_truncation(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A proxy key matches no sk-or pattern, so only the intact literal can be redacted.
+    # It straddles the 300-character cut: truncating first would keep an unmatched prefix.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "proxysecret-0123456789")
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, _ = _build_mock_transport(
+        [_error_response(400, "x" * 285 + " proxysecret-0123456789")]
+    )
+    result = await _make_client(memory_db, assets, transport).call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+    assert result.error_message is not None
+    assert "proxysecret" not in result.error_message
+
+
+def test_sanitize_text_for_db_handles_nested_structures() -> None:
+    dirty = {"k\x00": ["a\ud83d", ("\x00", 1, None)], "emoji": "\U0001f600"}
+    assert sanitize_text_for_db(dirty) == {
+        "k": ["a\ufffd", ("", 1, None)],
+        "emoji": "\U0001f600",
+    }
+    assert sanitize_text_for_db(None) is None
+
+
+async def test_free_calls_reserve_nothing_and_paid_calls_reserve_worst_case(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    run_id = _create_run_in_db(memory_db, assets)
+    with session_scope(memory_db) as session:
+        record_ledger_entry(
+            session,
+            run_id=run_id,
+            role_id="tyrion_lannister",
+            role_version="v1.0",
+            model_id="seed/model",
+            tokens_in=1,
+            tokens_out=1,
+            cost_usd=0.14,
+            latency_ms=1,
+            status="SUCCEEDED",
+        )
+    case = assets.canonical_case.data
+    jon = assets.advocates["jon_snow"].data
+    transport, recorded = _build_mock_transport(
+        [_ok_completion(_valid_advocate_payload(), cost=0.0)]
+    )
+    client = _make_client(memory_db, assets, transport)
+
+    # $0.14 spent of $0.15: a paid call reserving $0.02 is refused before any HTTP...
+    with pytest.raises(BudgetExceededError) as exc_info:
+        await client.call_advocate(case, jon, preset_name="economy", run_id=run_id)
+    assert exc_info.value.exceeded_caps == ("run",)
+    assert recorded == []
+
+    # ...while a zero-cost call still fits.
+    free_result = await client.call_advocate(case, jon, preset_name="free", run_id=run_id)
+    assert free_result.status == "PASSED"
+    assert client._reservations == {}

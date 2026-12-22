@@ -28,13 +28,15 @@ A valid Charge Sheet JSON object must contain:
 - `deceased_or_subject` (string)
 - `act` (string)
 - `question` (string)
-- `allowed_verdicts` (list of exactly 2 strings; defaults to `["JUSTIFIED", "NOT JUSTIFIED"]`)
+- `allowed_verdicts` (list of 2–10 distinct labels; each a single line of 1–64 characters from `A-Z a-z 0-9 space _ - /`; defaults to `["JUSTIFIED", "NOT JUSTIFIED"]`)
 - `type_of_judgment` (optional string or null, e.g., moral/political framing from the asset pack)
 - `agreed_facts` (list of >= 2 objects: `{ "id": "F1", "text": "..." }`)
 - `open_questions` (list of `{ "topic": "...", "question": "..." }`)
 - `note_to_judges` (optional string or null, e.g., charge-sheet boundary note to the judges)
 - `evidence_rules` (list of strings)
 - `disallowed_sources` (list of strings)
+
+**Size limits:** `case_id` <= 128 characters, `title` <= 200, `act` <= 500, at most 25 `agreed_facts` with `text` <= 1000 (remaining limits live in `src/core/schemas.py`). Request bodies over 64 KB on `/api/*` return HTTP `413`.
 
 ## 3. Runtime Execution Topology
 ### Stage 1: Advocates (Parallel Fan-Out)
@@ -50,6 +52,11 @@ A valid Charge Sheet JSON object must contain:
 - Zero peer leakage: No judge payload may contain any other judge's role text, deliberation, or ruling.
 - Concurrency: Run all 3 concurrently. Timeout: 60s per call. Max retries: 2.
 - **Stage 2 Partial Failure Rule:** Because judges are independent, if 1 judge ends in `FAILED` while peers succeed, set `run_status = "PARTIAL_FAILURE"`. Persist and display the succeeded verdicts alongside a loud `FAILED` card for the failed judge, with a per-judge retry action.
+- **Budget Failure Precedence:** If any agent in either stage fails with `BUDGET_EXCEEDED`, set `run_status = "BUDGET_EXCEEDED"` instead of `FAILED_STAGE_1` or `PARTIAL_FAILURE`. Rulings and briefs that already passed stay readable.
+
+### Interrupted Runs & Deployment
+- A run cut off by shutdown or a crash is finalized as `FAILED_STAGE_1` (Stage 1 incomplete) or `PARTIAL_FAILURE`, with its unfinished agents `FAILED` (`error_code = "INTERRUPTED"`) and retryable. Judges that never started stay `QUEUED` behind the Stage 1 barrier. Startup applies the same rule to runs left behind by a hard crash.
+- Active tasks, SSE subscribers, budget reservations, and rate limits live in process memory, so deploy exactly one worker: `uvicorn src.api.app:app --workers 1 --timeout-graceful-shutdown 10`. The graceful timeout matters because open SSE streams would otherwise hold up shutdown.
 
 ## 4. Required Output Schemas & Gate A (Deterministic Code Validators)
 ### AdvocateBrief Schema & Gate A Rules
@@ -82,12 +89,15 @@ A valid Charge Sheet JSON object must contain:
 
 ## 6. Financial Management & Abuse Protection
 - Every OpenRouter call logs exact `usage.cost` (from OpenRouter Usage Accounting) into `ledger_entries`.
+- When a paid model omits `usage.cost`, the ledger records a conservative token-based estimate ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. `:free` models and `openrouter/free` record `0.0`.
+- Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"` and `"frontier_judges"` are paid.
+- Each paid call reserves $0.02 (`paid_call_reservation_usd`) against every cap until its ledger row commits, so parallel agents cannot all pass the same check. A call that costs more than its reservation can still overshoot a cap by the difference.
 - Hard ceilings in `config/models.json`:
   - `max_run_cost_usd`: `0.15`
   - `daily_system_cap_usd`: `1.00`
   - `lifetime_system_cap_usd`: `4.00`
 - Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new paid runs with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
-- Rate limit: Max `10` new runs per IP per hour on public deployment.
+- Rate limit: Max `10` new runs and `20` agent retries per IP per hour on public deployment. Behind proxies the client IP is read from the right of `X-Forwarded-For` using `TRUSTED_PROXY_HOPS`.
 - Testing hook: A clearly labeled `"Simulate Judge B Failure"` toggle in the UI (and `simulate_failure_role` optional API field) forces a controlled failure in Stage 2 so any reviewer can verify loud failure handling without breaking API keys.
 
 ## 7. API Endpoints
@@ -98,5 +108,5 @@ A valid Charge Sheet JSON object must contain:
 - `POST /api/runs` — Validates Charge Sheet, checks rate limit & budget, creates run, starts async background execution, returns `{ "run_id": "..." }`.
 - `GET /api/runs/{run_id}` — Returns full run state (Charge Sheet, 4 advocate cards, 3 judge cards, Gate A/B reports, ledger entries, human verdict).
 - `GET /api/runs/{run_id}/stream` — Server-Sent Events (SSE) stream pushing live state transitions (`QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, `FAILED`).
-- `POST /api/runs/{run_id}/retry/{role_id}` — Retries a single failed advocate (and unlocks Stage 2 if all 4 pass) or a single failed judge.
-- `POST /api/runs/{run_id}/human-judgment` — Saves the human user's own verdict and rationale for that run.
+- `POST /api/runs/{run_id}/retry/{role_id}` — Retries a single failed advocate (and unlocks Stage 2 if all 4 pass) or a single failed judge. Also accepts an agent left unfinished once the run is terminal. Returns `429` when rate limited and `402` when a system cap is spent.
+- `POST /api/runs/{run_id}/human-judgment` — Saves the human user's own verdict and rationale for that run. Returns `409` unless the run is `COMPLETED`, `PARTIAL_FAILURE`, or `BUDGET_EXCEEDED`.

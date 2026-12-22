@@ -303,8 +303,9 @@ def validate_judge_ruling(
                 code="INVALID_VERDICT",
                 field="verdict",
                 message=(
-                    f"verdict {ruling.verdict!r} is not in allowed_verdicts "
-                    f"{charge_sheet.allowed_verdicts}."
+                    f"verdict {json.dumps(ruling.verdict, ensure_ascii=True)} is not in "
+                    "allowed_verdicts "
+                    f"{json.dumps(charge_sheet.allowed_verdicts, ensure_ascii=True)}."
                 ),
             )
         )
@@ -444,6 +445,18 @@ def _parse_model_json(
                 code="INVALID_JSON",
                 field="raw_text",
                 message=f"Malformed JSON: {exc.msg} (line {exc.lineno}, column {exc.colno}).",
+            )
+        ]
+    except (ValueError, RecursionError) as exc:
+        # json.loads raises these for oversized integers and pathologically deep nesting.
+        return None, [
+            GateAViolation(
+                code="INVALID_JSON",
+                field="raw_text",
+                message=(
+                    f"Unparseable JSON ({type(exc).__name__}): numbers must be short and "
+                    "nesting must match the required schema."
+                ),
             )
         ]
 

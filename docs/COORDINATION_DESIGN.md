@@ -50,6 +50,9 @@ Structural isolation is enforced by **Python function signatures** in `src/core/
 - **Live SSE Progress Watching (`RunEventBus`, Turn 4):**
   - `GET /api/runs/{run_id}/stream` pushes typed Server-Sent Events as each role transitions through `QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, and `FAILED`.
   - Events reflect real persisted transitions with elapsed timing and error codes—never synthetic progress bars or silent spinners.
+  - The stream closes after `run_terminal`, or straight after the snapshot when no task is executing the run.
+- **Single-Process Deployment:**
+  - Active tasks, SSE queues, budget reservations, and rate limits are held in memory, and startup recovery assumes no other live worker. Run `uvicorn src.api.app:app --workers 1 --timeout-graceful-shutdown 10`.
 
 ---
 
@@ -60,17 +63,18 @@ Structural isolation is enforced by **Python function signatures** in `src/core/
 | **1. Retry** | Bounded Gate A repair loop: up to **2 retries** per agent (`max_retries=2`) on schema or Gate A rule failure. | `OpenRouterClient._call_validated_agent` re-prompts with **only** the exact violation lines (`- [CODE] field: message`), never echoing the invalid assistant response. Each HTTP attempt writes exactly 1 ledger row after validation finishes. |
 | **2. Reassign** | **1-shot fallback** to the role's configured `fallback` model on transient provider failure. | `OpenRouterClient` switches once to `ModelSelection.fallback` on HTTP `429`/`502`/`503`/`504`, timeouts, or transport errors. Non-retryable `4xx` errors (e.g., `401`) fail immediately with zero fallback. |
 | **3. Use a simpler result** | **EXPLICITLY REJECTED** for verdicts. | No blank card, placeholder text, default verdict, majority substitute, or downgraded prose summary is ever returned in place of a failed ruling—doing so violates the Loud Failure Only invariant. |
-| **4. Stop and escalate** | Halt affected downstream work, persist loud failure state, and escalate to the human user. | Exhausted advocate retries/errors set `FAILED_STAGE_1` and block Stage 2. Exhausted judge failures (or `simulate_failure_role`) set `PARTIAL_FAILURE` while keeping peer verdicts intact. Spend >= 100% of any cap raises `BudgetExceededError` (`0` HTTP calls) and records `BUDGET_EXCEEDED`. All failed cards expose exact diagnostics and targeted retry via `POST /api/runs/{run_id}/retry/{role_id}`. |
+| **4. Stop and escalate** | Halt affected downstream work, persist loud failure state, and escalate to the human user. | Exhausted advocate retries/errors set `FAILED_STAGE_1` and block Stage 2. Exhausted judge failures (or `simulate_failure_role`) set `PARTIAL_FAILURE` while keeping peer verdicts intact. A paid call reserves its worst-case cost before dispatch; if recorded spend plus reservations would break any cap, it raises `BudgetExceededError` (`0` HTTP calls). Any `BUDGET_EXCEEDED` agent sets the run to `BUDGET_EXCEEDED`, taking precedence over `FAILED_STAGE_1` and `PARTIAL_FAILURE`, while passing briefs and rulings stay readable. Shutdowns and crashes finalize unfinished agents as `INTERRUPTED`; unsavable results become `PERSISTENCE_ERROR`. All failed cards expose exact diagnostics and targeted retry via `POST /api/runs/{run_id}/retry/{role_id}`. |
 
 ---
 
 ## 5. Expected Cost & Gain
 
 - **Cost Profile (Bounded by `config/models.json`):**
+  - **`free` preset** (default, ADR-006): zero-cost OpenRouter `:free` models with `openrouter/free` fallback; **$0.00 per run**, limited by OpenRouter's daily request quota.
   - **`economy` preset** (`deepseek/deepseek-v4.1-flash-1214` for all 7 agents): estimated **~$0.005–$0.01 per full 7-agent run** (worst-case higher only if retries trigger, plus one small optional Gate B call per audited output when Gate B is enabled).
   - **`frontier_judges` preset** (Stage 2 upgrade: `deepseek` advocates, `openai/gpt-6.2-sol` / `google/gemini-4-neon` judges): higher per-run cost driven by the 3 judge calls; exact unit economics will be measured in Turn 6 (`docs/BENCHMARK.md`).
   - **`diverse_panel` preset** (Stage 3 planned, rolled out `1 → 2 → 7` runs): heterogeneous model family mix to test agreement vs. framing bias; exact spend measured in Turn 6 (`docs/BENCHMARK.md`).
-  - **Hard Financial Ceilings:** `$0.15/run`, `$1.00/day` (UTC), and `$4.00` lifetime, with yellow alert at `80%` and hard `BUDGET_EXCEEDED` block at `100%` using `Decimal` arithmetic.
+  - **Hard Financial Ceilings:** `$0.15/run`, `$1.00/day` (UTC), and `$4.00` lifetime, with yellow alert at `80%` and hard `BUDGET_EXCEEDED` block at `100%` using `Decimal` arithmetic. Paid calls reserve `$0.02` each while in flight; a call costing more than its reservation can overshoot by the difference.
 - **Latency & Structural Gain:**
   - Parallel fan-out cuts wall-clock execution from **~7 sequential LLM hops** to **2 concurrent hops** (`max(4 advocates) + max(3 judges)`), excluding retries or optional Gate B.
   - Token consumption stays strictly linear at the **7 required roles** (no hidden planner/summarizer agent multiplying tokens), while Gate A barriers prevent wasting Stage 2 judge tokens on malformed or ungrounded Stage 1 briefs.

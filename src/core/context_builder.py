@@ -172,7 +172,9 @@ def build_judge_messages(
     """
     order = _validate_judge_brief_inputs(advocate_briefs, brief_order)
     fact_ids = ", ".join(fact.id for fact in charge_sheet.agreed_facts)
-    allowed_verdicts = " | ".join(f'"{v}"' for v in charge_sheet.allowed_verdicts)
+    allowed_verdicts = " | ".join(
+        json.dumps(verdict, ensure_ascii=True) for verdict in charge_sheet.allowed_verdicts
+    )
 
     books_block = "\n".join(f"- {b.book}: {b.takeaway}" for b in role.books)
     questions_block = "\n".join(
