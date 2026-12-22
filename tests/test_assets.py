@@ -72,7 +72,15 @@ def test_models_config_presets_and_budget() -> None:
     cfg = ModelsConfig.model_validate(
         json.loads((REPO_ROOT / "config" / "models.json").read_text(encoding="utf-8"))
     )
-    assert set(cfg.presets.keys()) == {"free", "economy", "frontier_judges", "diverse_panel"}
+    assert set(cfg.presets.keys()) == {
+        "free",
+        "economy",
+        "frontier_judges",
+        "diverse_panel",
+        "nemotron_bolt",
+        "nemotron_lightning",
+        "nemotron_super",
+    }
     free_preset = cfg.presets["free"]
     for selection, timeout_s in (
         (free_preset.advocate, 75),

@@ -87,6 +87,10 @@ class _AuditorReply(BaseModel):
     summary: str = ""
 
 
+# The shape an auditor must return, for providers that accept a JSON Schema.
+AUDITOR_REPLY_MODEL: type[BaseModel] = _AuditorReply
+
+
 def gate_b_ledger_role_id(role_id: str) -> str:
     """Return the ledger ``role_id`` under which audits of ``role_id`` are billed."""
     return f"{role_id}{GATE_B_LEDGER_SUFFIX}"
