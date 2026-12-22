@@ -4,6 +4,17 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 07b — 2026-12-22 21:11 IST — Container Image and Railway Config
+#### Added
+- `Dockerfile`: `python:3.12-slim`, non-root `appuser`, one worker, and `PORT` with a default of 8000.
+- `.dockerignore`: keeps `.env` files, local data, logs, and tests out of the build.
+- `railway.json`: builds the `Dockerfile`, checks `/health`, and restarts on failure.
+- 3 tests. Backfilled Turn 7 SHAs `555bdfb` / `1323e4f`.
+
+#### Known limits
+- The image has not been built with Docker, and nothing is deployed on Railway yet.
+- `railway.json` cannot hold variables. Set `OPENROUTER_API_KEY`, `DATABASE_URL`, `TRUSTED_PROXY_HOPS`, and `DISABLE_OPENAPI_DOCS` in Railway. Without `DATABASE_URL`, the app uses SQLite inside the container and loses all runs on each deploy.
+
 ### Turn 07 — 2026-12-22 20:51 IST — Security Headers, PostgreSQL Readiness, and Render Blueprint
 #### Added
 - `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy` on every response, including 413 and 500 errors. `Cache-Control: no-cache` on `/` and `/static/*`.

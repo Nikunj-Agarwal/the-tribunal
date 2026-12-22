@@ -1,9 +1,11 @@
-"""Offline tests for security headers, PostgreSQL readiness, and the Render Blueprint."""
+"""Offline tests for security headers, PostgreSQL readiness, and deployment config."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib
+import json
+import tomllib
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -390,4 +392,53 @@ def test_render_blueprint_wires_the_service_to_its_database() -> None:
         },
         "TRUSTED_PROXY_HOPS": {"value": "1"},
         "DISABLE_OPENAPI_DOCS": {"value": "true"},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 5. Container image and Railway
+# ---------------------------------------------------------------------------
+
+
+def test_dockerfile_runs_one_worker_from_app_as_a_non_root_user() -> None:
+    text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    steps = [
+        line.split(maxsplit=1)
+        for line in text.replace("\\\n", " ").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert steps[0] == ["FROM", "python:3.12-slim"]
+    assert ["WORKDIR", "/app"] in steps
+    # The last USER applies at runtime, and it must come before CMD.
+    assert steps[-2] == ["USER", "appuser"]
+    assert steps[-1][0] == "CMD"
+    assert json.loads(steps[-1][1]) == [
+        "sh",
+        "-c",
+        "exec python -m uvicorn src.api.app:app --host 0.0.0.0 --port ${PORT:-8000} "
+        "--workers 1 --timeout-graceful-shutdown 10",
+    ]
+
+    copied = {src for name, args in steps if name == "COPY" for src in args.split()[:-1]}
+    project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert {"pyproject.toml", project["readme"], "src/", "assets/", "config/"} <= copied
+    assert all((REPO_ROOT / src).exists() for src in copied)
+
+
+def test_dockerignore_keeps_secrets_and_local_data_out_of_the_build() -> None:
+    lines = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert {".git", ".venv/", "**/.env", "**/.env.*", "data/", "logs/", "tests/"} <= set(lines)
+    assert [line for line in lines if line.startswith("!")] == ["!.env.example"]
+
+
+def test_railway_config_builds_the_dockerfile_and_checks_health() -> None:
+    config = json.loads((REPO_ROOT / "railway.json").read_text(encoding="utf-8"))
+    assert config == {
+        "$schema": "https://railway.com/railway.schema.json",
+        "build": {"builder": "DOCKERFILE", "dockerfilePath": "Dockerfile"},
+        "deploy": {
+            "healthcheckPath": "/health",
+            "healthcheckTimeout": 120,
+            "restartPolicyType": "ON_FAILURE",
+        },
     }
