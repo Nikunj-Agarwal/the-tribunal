@@ -512,9 +512,9 @@ async def test_full_seven_agent_happy_path_free_preset(
     for req in recorded:
         combined_prompt = "\n".join(str(m.get("content", "")) for m in req.body["messages"])
         if req.role_id in ADVOCATE_ORDER:
-            assert req.model == "nvidia/nemotron-3.5-super-vl:free"
+            assert req.model == "z-ai/glm-5.3:free"
             assert req.body["max_tokens"] == 4096
-            assert "reasoning" not in req.body
+            assert req.body["reasoning"] == {"effort": "low"}
             for peer_id in ADVOCATE_ORDER:
                 if peer_id != req.role_id:
                     assert peer_id not in combined_prompt
@@ -622,14 +622,14 @@ async def test_free_preset_fallback_records_actual_returned_model(
     assert detail["status"] == "COMPLETED"
     grey_requests = [r for r in recorded if r.role_id == "grey_worm"]
     assert [r.model for r in grey_requests] == [
-        "nvidia/nemotron-3.5-super-vl:free",
+        "z-ai/glm-5.3:free",
         "openrouter/free",
     ]
     grey_entries = [
         e for e in detail["budget"]["ledger_entries"] if e["role_id"] == "grey_worm"
     ]
     assert [(e["model_id"], e["status"]) for e in grey_entries] == [
-        ("nvidia/nemotron-3.5-super-vl:free", "RETRIED"),
+        ("z-ai/glm-5.3:free", "RETRIED"),
         (resolved_model, "SUCCEEDED"),
     ]
     grey_card = next(a for a in detail["protocol"]["advocates"] if a["role_id"] == "grey_worm")
@@ -882,7 +882,7 @@ async def test_pre_run_daily_budget_cap_returns_402_with_zero_phantom_rows(
             run_id=None,
             role_id="system",
             role_version="v1.0",
-            model_id="nvidia/nemotron-3.5-super-vl:free",
+            model_id="z-ai/glm-5.3:free",
             tokens_in=1000,
             tokens_out=500,
             cost_usd=1.00,
