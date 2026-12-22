@@ -532,14 +532,14 @@ async def test_full_seven_agent_happy_path_free_preset(
     for req in recorded:
         combined_prompt = "\n".join(str(m.get("content", "")) for m in req.body["messages"])
         if req.role_id in ADVOCATE_ORDER:
-            assert req.model == "z-ai/glm-5.3:free"
+            assert req.model == "openrouter/free"
             assert req.body["max_tokens"] == 4096
             assert req.body["reasoning"] == {"effort": "low"}
             for peer_id in ADVOCATE_ORDER:
                 if peer_id != req.role_id:
                     assert peer_id not in combined_prompt
         else:
-            assert req.model == "z-ai/glm-5.3:free"
+            assert req.model == "openrouter/free"
             assert req.body["max_tokens"] == 8192
             assert req.body["reasoning"] == {"effort": "low"}
             for adv_id in ADVOCATE_ORDER:
@@ -642,14 +642,14 @@ async def test_free_preset_fallback_records_actual_returned_model(
     assert detail["status"] == "COMPLETED"
     grey_requests = [r for r in recorded if r.role_id == "grey_worm"]
     assert [r.model for r in grey_requests] == [
-        "z-ai/glm-5.3:free",
         "openrouter/free",
+        "z-ai/glm-5.3:free",
     ]
     grey_entries = [
         e for e in detail["budget"]["ledger_entries"] if e["role_id"] == "grey_worm"
     ]
     assert [(e["model_id"], e["status"]) for e in grey_entries] == [
-        ("z-ai/glm-5.3:free", "RETRIED"),
+        ("openrouter/free", "RETRIED"),
         (resolved_model, "SUCCEEDED"),
     ]
     grey_card = next(a for a in detail["protocol"]["advocates"] if a["role_id"] == "grey_worm")

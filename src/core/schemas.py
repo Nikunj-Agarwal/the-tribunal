@@ -151,6 +151,9 @@ class ModelSelection(StrictBaseModel):
     primary: str = Field(min_length=1)
     fallback: str = Field(min_length=1)
     reasoning_effort: Literal["low", "medium", "high"] | None = None
+    # Overrides the client's stage timeout. It must stay well below the 180s after which
+    # startup recovery treats a run with no updates as interrupted.
+    timeout_s: float | None = Field(default=None, gt=0, le=120)
 
 
 class ModelPreset(StrictBaseModel):

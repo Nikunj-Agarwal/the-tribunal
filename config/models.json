@@ -2,21 +2,24 @@
   "presets": {
     "free": {
       "label": "Free Tier",
-      "description": "Stage 1 single-model baseline: all 7 roles run on z-ai/glm-5.3:free at low reasoning effort, separated only by their isolated role profiles. Zero cost, with openrouter/free rotation fallback (50 req/day without card).",
+      "description": "Zero cost: every role is routed by openrouter/free, which picks an available free model per call, at low reasoning effort. Falls back to z-ai/glm-5.3:free (50 req/day without card).",
       "advocate": {
-        "primary": "z-ai/glm-5.3:free",
-        "fallback": "openrouter/free",
-        "reasoning_effort": "low"
+        "primary": "openrouter/free",
+        "fallback": "z-ai/glm-5.3:free",
+        "reasoning_effort": "low",
+        "timeout_s": 75
       },
       "judge": {
-        "primary": "z-ai/glm-5.3:free",
-        "fallback": "openrouter/free",
-        "reasoning_effort": "low"
+        "primary": "openrouter/free",
+        "fallback": "z-ai/glm-5.3:free",
+        "reasoning_effort": "low",
+        "timeout_s": 75
       },
       "gate_b_auditor": {
-        "primary": "z-ai/glm-5.3:free",
-        "fallback": "openrouter/free",
-        "reasoning_effort": "low"
+        "primary": "openrouter/free",
+        "fallback": "z-ai/glm-5.3:free",
+        "reasoning_effort": "low",
+        "timeout_s": 60
       },
       "role_overrides": {}
     },

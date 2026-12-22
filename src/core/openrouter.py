@@ -1136,6 +1136,8 @@ class OpenRouterClient:
 
         if timeout_s is not None:
             resolved_timeout_s = timeout_s
+        elif resolved_selection.timeout_s is not None:
+            resolved_timeout_s = resolved_selection.timeout_s
         elif stage == "advocate":
             resolved_timeout_s = self.advocate_timeout_s
         elif stage == "judge":
@@ -1187,6 +1189,8 @@ class OpenRouterClient:
         model_selection = resolve_model_selection(
             self.models_config, preset_name, stage, role_id
         )
+        if model_selection.timeout_s is not None:
+            timeout_s = model_selection.timeout_s
         resolved_max_tokens = self._resolve_max_tokens(stage)
         total_tokens_in = 0
         total_tokens_out = 0
@@ -1443,7 +1447,9 @@ class OpenRouterClient:
                 role_id=ledger_role_id,
                 role_version=GATE_B_VERSION,
                 temperature=0.0,
-                timeout_s=self.gate_b_timeout_s,
+                timeout_s=(
+                    self.gate_b_timeout_s if selection.timeout_s is None else selection.timeout_s
+                ),
                 max_tokens=self._resolve_max_tokens("gate_b_auditor"),
                 run_id=run_id,
                 reservation_usd=self.gate_b_call_reservation_usd,

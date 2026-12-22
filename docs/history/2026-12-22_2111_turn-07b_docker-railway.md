@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-22 21:11 IST
 - **Branch:** `turn-7b-docker-railway` (from `main` at `1323e4f`)
-- **Commit SHA:** `PENDING` *(backfilled in Turn 8)*
+- **Commit SHA:** `affbf67` (merge `f2a6485`)
 
 ## 1. Functional completeness
 - `Dockerfile`, `.dockerignore`, and `railway.json` let any container host run the app. `render.yaml` is unchanged.

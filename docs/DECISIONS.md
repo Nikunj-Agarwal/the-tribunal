@@ -12,7 +12,8 @@
 - **Status:** Accepted
 - **Decision:** Deploy on Render Free Web Service backed by Render Free PostgreSQL via SQLAlchemy `DATABASE_URL`, using local SQLite during development.
 - **Why:** Render free web services wipe ephemeral local files on spin-down/redeploy. Abstracting storage behind SQLAlchemy preserves zero-setup local dev while guaranteeing persistent audit logs and financial ledgers in deployment without requiring a credit card.
-- **Trade-off:** Render free web services sleep after 15 minutes idle (~60s wake time), which is acceptable for course grading and documented in `README.md`.
+- **Trade-off:** The live host sleeps when idle, so the first visit after a quiet period has a brief cold start. This is acceptable for course grading and documented in `README.md`.
+- **Amendment (2026-12-22, Turn 8):** Production runs on Railway (the `Dockerfile`, with Serverless scale-to-zero) and Neon PostgreSQL instead of Render. The reasoning is unchanged: `DATABASE_URL` still selects the store, and the container disk is still temporary. `render.yaml` stays as an unused alternative.
 
 ## ADR-003: Structural Isolation by Function Signature
 - **Date:** 2026-12-18
@@ -56,6 +57,17 @@
 - **Live smoke with this policy (15:09 IST):** PASSED. `z-ai/glm-5.3:free` returned 429 twice, the client waited 5s each time as `Retry-After` asked, and the third call passed Gate A in 11.8s (2107 tokens in, 721 out, $0, 3 ledger rows). The logged reason was "temporarily rate-limited upstream", so the limit was shared provider capacity, not this account's quota.
 - **429 policy trade-off:** One Gate A attempt can now send up to 4 requests (3 primary, 1 fallback) and add up to 16s of waiting. Retries cannot help when the account's daily free quota is exhausted, and they may use up more of it.
 - **Amendment (2026-12-22, Turn 6):** The same 0–0.75s jitter is now added to a parsed `Retry-After`, after the clamp, so the longest single wait is 8.75s. Without it, agents throttled together received the same header and retried at the same moment.
+- **Amendment (2026-12-22, Turn 8, live Railway evidence):** The `"free"` primary is now `openrouter/free` and the fallback is `z-ai/glm-5.3:free`. Timeouts rise to 75s for Advocates and Judges and 60s for Gate B, set by a new optional `timeout_s` on each model selection. Paid presets keep the 45/60/30s defaults.
+- **What was observed:** The first live run (`071ca803-6e8f-413d-8182-1203b147c360`) wrote 36 ledger rows, all at $0:
+
+  | Requested model | Requests | Outcome |
+  | --- | --- | --- |
+  | `z-ai/glm-5.3:free` | 27 | 27 x HTTP 429 |
+  | `openrouter/free` | 9 | 3 passed (Jon Snow, Tyrion, Grey Worm, 26–32s); 3 empty replies from `liquid/lfm-3-1.7b:free`; 2 timeouts at 45s; 1 Gate A failure |
+
+  GLM cost each attempt 3 calls and about 15 seconds before `openrouter/free` was tried.
+- **What this does not fix:** All 6 failed `openrouter/free` requests were for Daenerys, so that run ended `FAILED_STAGE_1` and no judge ran. The longer timeout can help only the 2 timeouts. An empty HTTP 200 reply still fails the agent at once, without trying the fallback, and needs **Retry Agent**.
+- **Trade-off:** `openrouter/free` picks a model per call, so `"free"` is no longer the single-model baseline from Turn 4.1, and two agents in one run may use different models. The ledger records which model answered.
 
 ## ADR-007: Self-Hosted Frontend Assets and Reasoning-First Judge Columns
 - **Date:** 2026-12-22

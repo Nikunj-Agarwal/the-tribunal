@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -1549,15 +1550,45 @@ async def test_reasoning_effort_payload_for_free_preset_and_omitted_when_none(
     assert adv_res.status == "PASSED"
     assert len(recorded) == 2
     for req, max_tokens in zip(recorded, (8192, 4096), strict=True):
-        assert req.body["model"] == "z-ai/glm-5.3:free"
+        assert req.body["model"] == "openrouter/free"
         assert req.body["reasoning"] == {"effort": "low"}
         assert req.body["max_tokens"] == max_tokens
+        assert req.timeout == {"connect": 75.0, "read": 75.0, "write": 75.0, "pool": 75.0}
 
     for preset_name in ("economy", "frontier_judges"):
         await client.call_judge(case, briefs, kant, preset_name=preset_name, run_id=run_id)
         await client.call_advocate(case, jon, preset_name=preset_name, run_id=run_id)
     assert len(recorded) == 6
     assert all("reasoning" not in req.body for req in recorded[2:])
+
+
+async def test_preset_timeout_overrides_the_stage_default_on_every_call_path(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    case = assets.canonical_case.data
+    jon = assets.advocates["jon_snow"].data
+    brief = _all_valid_briefs()["jon_snow"]
+    transport, recorded = _build_mock_transport(
+        [_ok_completion(_valid_advocate_payload(), cost=0.0)] * 5
+    )
+    client = _make_client(memory_db, assets, transport)
+    ping = [{"role": "user", "content": "ping"}]
+
+    await client.audit_advocate(case, jon, brief, preset_name="free")
+    await client.audit_advocate(case, jon, brief, preset_name="economy")
+    await client.chat_completion(ping, preset_name="free", stage="judge")
+    await client.chat_completion(ping, preset_name="economy", stage="judge")
+    # An explicit argument still wins over the preset.
+    await client.chat_completion(ping, preset_name="free", stage="judge", timeout_s=5.0)
+
+    assert [req.timeout["read"] for req in recorded] == [60.0, 30.0, 75.0, 60.0, 5.0]
+
+
+@pytest.mark.parametrize("timeout_s", [0, -1, 121])
+def test_model_selection_rejects_timeouts_outside_the_recovery_window(timeout_s: float) -> None:
+    with pytest.raises(ValidationError):
+        ModelSelection(primary="a/b", fallback="c/d", timeout_s=timeout_s)
 
 
 def test_openrouter_base_url_env_override_and_validation(
@@ -1661,7 +1692,7 @@ async def test_actual_returned_model_recorded_in_ledger_and_result(
     with session_scope(memory_db) as session:
         entries = list_ledger_entries(session, run_id=run_id)
         assert [(e.model_id, e.status) for e in entries] == [
-            ("z-ai/glm-5.3:free", "RETRIED"),
+            ("openrouter/free", "RETRIED"),
             (returned_model, "SUCCEEDED"),
             (returned_model, "SUCCEEDED"),
         ]

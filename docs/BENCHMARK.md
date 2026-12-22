@@ -8,7 +8,7 @@
 | --- | --- |
 | Do verdicts change when the briefs are reversed? | Not measured. No judge returned a verdict in both orders. |
 | How do the presets compare on latency, Gate A, Gate B, and cost? | Not measured. |
-| Is `z-ai/glm-5.3:free` dependable? | Not on 22 December 2026. It refused 9 of 9 benchmark requests with HTTP 429. |
+| Is `z-ai/glm-5.3:free` dependable? | Not on 22 December 2026. It refused 9 of 9 benchmark requests with HTTP 429, and later 27 of 27 on the live site. Since Turn 8 it is only the `free` fallback ([`ADR-006`](DECISIONS.md)). |
 
 ## 1. Offline harness checks (not measurements)
 
@@ -92,5 +92,5 @@ The limits allow 4 calls per ruling, brief, or audit. Gate A retries can still u
 - **One repeat proves nothing.** A changed verdict may be ordinary variation between runs. Compare several repeats.
 - **A pair answered by two different models is marked not comparable.** This is likely on `free`, where `openrouter/free` picks the model.
 - **Judge temperature may be ignored.** On 22 December 2026 the OpenRouter catalog did not list `temperature` for several paid models, including `openai/gpt-6.1-terra` and `anthropic/claude-haiku-5.5`.
-- **The auditor is not always independent.** On `free` and `economy` it is the same model as every agent, and on `frontier_judges` it is the same model as the advocates. Only `diverse_panel` uses a model that no agent uses.
+- **The auditor is not always independent.** On `economy` it is the same model as every agent, on `free` the router may pick the same model, and on `frontier_judges` it is the same model as the advocates. Only `diverse_panel` uses a model that no agent uses.
 - **Catalog checks are not quality checks.** The `diverse_panel` models exist and accept our parameters. Whether they pass Gate A is unknown.
