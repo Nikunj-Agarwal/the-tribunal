@@ -84,7 +84,7 @@ These commands need a key with credits. Each spends real money. The $0.15 run, $
 .venv\Scripts\python.exe -m src.scripts.run_benchmarks presets --preset frontier_judges --repeats 1 --max-calls 56
 ```
 
-The limits allow 4 calls per ruling, brief, or audit. Gate A retries can still use them up. If the call limit or a budget cap refuses a call, the report says it stopped early and the command exits with code 1. Add `--dry-run` to test a command for free.
+The limits allow 4 calls per ruling, brief, or audit. Gate A and empty-reply retries can still use them up. If the call limit or a budget cap refuses a call, the report says it stopped early and the command exits with code 1. Add `--dry-run` to test a command for free.
 
 ## 5. How to read future results
 

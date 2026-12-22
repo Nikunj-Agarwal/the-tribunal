@@ -4,6 +4,15 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 08 follow-up — 2026-12-22 22:03 IST — Retry Empty Replies Once
+#### Changed
+- An empty HTTP 200 reply (`EMPTY_RESPONSE_CONTENT`) from the primary model is retried once on the primary, with its own `RETRIED` ledger row. A second empty reply fails loudly, and the fallback is not used.
+- `SPEC.md` describes the per-preset `timeout_s` override. `AGENTS.md` names Railway and Neon, with Render still supported.
+- 4 tests. Backfilled Turn 8 SHAs `0008f9e` / `96d7e5a`.
+
+#### Fixed
+- An agent's token and cost totals now include retried calls that were billed, so they match the ledger.
+
 ### Turn 08 — 2026-12-22 21:57 IST — Live Free-Preset Fix and Submission Close-Out
 #### Added
 - Optional `timeout_s` on each model selection in `config/models.json` (above 0, at most 120). Without it, the 45/60/30s defaults apply, so paid presets are unchanged.

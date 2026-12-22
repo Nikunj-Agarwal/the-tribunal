@@ -71,6 +71,8 @@ MAX_MODEL_ID_LENGTH = 128
 MAX_ERROR_DETAIL_CHARS = 300
 # HTTP 429 on the primary model: bounded waits before switching to the fallback.
 MAX_PRIMARY_RATE_LIMIT_RETRIES = 2
+# HTTP 200 with no content from the primary model: ask it again before failing.
+MAX_PRIMARY_EMPTY_REPLY_RETRIES = 1
 RETRY_AFTER_MIN_S = 0.5
 RETRY_AFTER_MAX_S = 8.0
 RATE_LIMIT_BACKOFF_BASE_S = 2.0
@@ -997,16 +999,19 @@ class OpenRouterClient:
         max_tokens: int,
         run_id: str | None,
         reservation_usd: float | None = None,
-    ) -> tuple[RawLLMResponse, bool, int, _CallTicket]:
+    ) -> tuple[RawLLMResponse, bool, list[_SingleHttpOutcome], _CallTicket]:
         """Call the primary model, then the fallback once on a retryable failure.
 
         An HTTP 429 on the primary is first retried on the primary, after a short wait, up
-        to ``MAX_PRIMARY_RATE_LIMIT_RETRIES`` times. Other retryable failures go straight
-        to the fallback, which gets a single attempt.
+        to ``MAX_PRIMARY_RATE_LIMIT_RETRIES`` times. An empty HTTP 200 reply is retried on
+        the primary ``MAX_PRIMARY_EMPTY_REPLY_RETRIES`` times and never moves to the fallback,
+        because ``openrouter/free`` can pick another model on each call. Other retryable
+        failures go straight to the fallback, which gets a single attempt.
 
         Failed calls are settled here, always before any wait, so no reservation or
         database session is held while sleeping. A successful call is returned with its unsettled
-        ticket: the caller owns it and must settle it once validation finishes.
+        ticket: the caller owns it and must settle it once validation finishes. The outcomes of
+        all calls are returned too, because a retried empty reply is billed as well.
         """
         if not self._api_key and self._transport is None:
             raise OpenRouterConfigError(
@@ -1047,6 +1052,7 @@ class OpenRouterClient:
         outcomes: list[_SingleHttpOutcome] = []
         alert_triggered = False
         rate_limit_retries = 0
+        empty_reply_retries = 0
         is_fallback = False
         while True:
             outcome, ticket, alert = await _dispatch(
@@ -1056,14 +1062,30 @@ class OpenRouterClient:
             )
             outcomes.append(outcome)
             alert_triggered = alert_triggered or alert
-            total_latency_ms = sum(o.latency_ms for o in outcomes)
             if outcome.raw is not None:
-                return outcome.raw, alert_triggered, total_latency_ms, ticket
+                return outcome.raw, alert_triggered, outcomes, ticket
 
             error = outcome.error or OpenRouterResponseError(
                 "Missing error details for failed OpenRouter attempt.",
                 error_code="INTERNAL_ERROR",
             )
+            if (
+                not is_fallback
+                and error.error_code == "EMPTY_RESPONSE_CONTENT"
+                and empty_reply_retries < MAX_PRIMARY_EMPTY_REPLY_RETRIES
+            ):
+                empty_reply_retries += 1
+                self._settle_call(ticket, "RETRIED", error.error_code)
+                logger.warning(
+                    "Primary model %s returned an empty reply for role=%s (answered by %s); "
+                    "retry %d/%d.",
+                    model_selection.primary,
+                    role_id,
+                    outcome.model_id,
+                    empty_reply_retries,
+                    MAX_PRIMARY_EMPTY_REPLY_RETRIES,
+                )
+                continue
             if is_fallback or not outcome.retryable:
                 self._settle_call(ticket, "FAILED", error.error_code)
                 raise _AttemptFailure(
@@ -1072,7 +1094,7 @@ class OpenRouterClient:
                     tokens_in=sum(o.tokens_in for o in outcomes),
                     tokens_out=sum(o.tokens_out for o in outcomes),
                     cost_usd=float(sum(Decimal(str(o.cost_usd)) for o in outcomes)),
-                    total_latency_ms=total_latency_ms,
+                    total_latency_ms=sum(o.latency_ms for o in outcomes),
                     budget_alert_triggered=alert_triggered,
                 )
             self._settle_call(ticket, "RETRIED", error.error_code)
@@ -1206,7 +1228,7 @@ class OpenRouterClient:
                 (
                     raw,
                     attempt_alert,
-                    attempt_latency_ms,
+                    outcomes,
                     ticket,
                 ) = await self._execute_with_fallback(
                     messages=current_messages,
@@ -1245,10 +1267,10 @@ class OpenRouterClient:
                 )
 
             any_budget_alert = any_budget_alert or attempt_alert
-            total_tokens_in += raw.tokens_in
-            total_tokens_out += raw.tokens_out
-            total_cost_dec += Decimal(str(raw.cost_usd))
-            total_latency_ms += attempt_latency_ms
+            total_tokens_in += sum(o.tokens_in for o in outcomes)
+            total_tokens_out += sum(o.tokens_out for o in outcomes)
+            total_cost_dec += sum((Decimal(str(o.cost_usd)) for o in outcomes), Decimal(0))
+            total_latency_ms += sum(o.latency_ms for o in outcomes)
 
             try:
                 await _emit_status(on_status, "VALIDATING", attempt)

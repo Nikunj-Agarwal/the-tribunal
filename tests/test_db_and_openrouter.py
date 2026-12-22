@@ -29,6 +29,7 @@ from src.core.logging import (
 )
 from src.core.openrouter import (
     BudgetExceededError,
+    CallLimitReachedError,
     OpenRouterClient,
     OpenRouterConfigError,
     resolve_model_selection,
@@ -1806,6 +1807,83 @@ async def test_non_transport_request_error_fails_loudly_with_one_row(
     assert result.error_code == "OPENROUTER_TRANSPORT_ERROR"
     assert len(recorded) == 1
     assert _ledger_rows(memory_db, run_id) == [("FAILED", "OPENROUTER_TRANSPORT_ERROR")]
+
+
+@pytest.mark.parametrize("second_reply_empty", [False, True], ids=["recovers", "fails-loudly"])
+async def test_empty_primary_reply_is_retried_once_on_the_primary_and_never_falls_back(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    second_reply_empty: bool,
+) -> None:
+    primary = assets.models_config.data.presets["free"].advocate.primary
+    run_id = _create_run_in_db(memory_db, assets, preset_name="free")
+    second = _ok_completion(
+        "  " if second_reply_empty else _valid_advocate_payload(),
+        model="vendor/second:free",
+        prompt_tokens=120,
+        completion_tokens=60,
+        cost=0.001,
+    )
+    # The third reply would pass, so a client that retried again would hide the failure.
+    transport, recorded = _build_mock_transport(
+        [
+            _ok_completion(
+                "", model="vendor/first:free", prompt_tokens=100, completion_tokens=4096, cost=0.002
+            ),
+            second,
+            _ok_completion(_valid_advocate_payload(), cost=0.0),
+        ]
+    )
+    result = await _make_client(memory_db, assets, transport).call_advocate(
+        assets.canonical_case.data,
+        assets.advocates["jon_snow"].data,
+        preset_name="free",
+        run_id=run_id,
+    )
+
+    expected_error = "EMPTY_RESPONSE_CONTENT" if second_reply_empty else None
+    assert result.status == ("FAILED" if second_reply_empty else "PASSED")
+    assert result.error_code == expected_error
+    assert (result.parsed_output is None) is second_reply_empty
+    assert result.model_id == "vendor/second:free"
+    # The empty reply was billed too, so the agent's totals must match its ledger rows.
+    assert (result.total_tokens_in, result.total_tokens_out) == (220, 4156)
+    assert result.total_cost_usd == pytest.approx(0.003)
+    assert [r.body["model"] for r in recorded] == [primary, primary]
+    with session_scope(memory_db) as session:
+        entries = list_ledger_entries(session, run_id=run_id)
+        assert [(e.model_id, e.status, e.error_code, e.tokens_out) for e in entries] == [
+            ("vendor/first:free", "RETRIED", "EMPTY_RESPONSE_CONTENT", 4096),
+            (
+                "vendor/second:free",
+                "FAILED" if second_reply_empty else "SUCCEEDED",
+                expected_error,
+                60,
+            ),
+        ]
+
+
+@pytest.mark.parametrize("limit", ["calls", "budget"])
+async def test_empty_reply_retry_still_obeys_the_call_limit_and_budget_caps(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    limit: str,
+) -> None:
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport(
+        [_ok_completion("", cost=0.15), _ok_completion(_valid_advocate_payload(), cost=0.0)]
+    )
+    client = _make_client(memory_db, assets, transport)
+    if limit == "calls":
+        client.max_http_calls = 1
+    with pytest.raises(CallLimitReachedError if limit == "calls" else BudgetExceededError):
+        await client.call_advocate(
+            assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+        )
+    assert len(recorded) == 1
+    assert client._reservations == {}
+    blocked = [] if limit == "calls" else [("BUDGET_BLOCKED", "BUDGET_EXCEEDED")]
+    assert _ledger_rows(memory_db, run_id) == [("RETRIED", "EMPTY_RESPONSE_CONTENT"), *blocked]
 
 
 @pytest.mark.parametrize("cancel_during", ["http", "validation"])

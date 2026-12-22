@@ -11,7 +11,8 @@ This repository implements **The Tribunal**, a cognified web application where 4
 6. **Single-Client Routing, One Home & Append-Only Ledger:** Route every LLM call exclusively through `src/core/openrouter.py`, keep one authoritative store for each fact (search existing tables before adding any new one), and treat `ledger_entries` as strictly append-only (no update or delete helpers).
 
 ## 2. Tech Stack & Conventions
-- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite locally via `DATABASE_URL`, PostgreSQL on Render), `httpx` (async) for OpenRouter API calls.
+- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite locally, Neon PostgreSQL in production, both via `DATABASE_URL`), `httpx` (async) for OpenRouter API calls.
+- **Hosting:** Railway, built from the `Dockerfile`. The Render Blueprint (`render.yaml`) is also supported.
 - **Frontend:** Single-origin static UI served by FastAPI (`src/static/index.html`, `src/static/styles.css`, `src/static/app.js`), fully self-hosted with no CDN or other external assets (ADR-007). No Node build step required.
 - **Secrets:** `OPENROUTER_API_KEY` lives strictly in server-side `.env` (gitignored). Never expose keys to client JS or logs.
 - **Type Safety:** Full type annotations everywhere. `mypy --strict src` must pass with 0 errors.

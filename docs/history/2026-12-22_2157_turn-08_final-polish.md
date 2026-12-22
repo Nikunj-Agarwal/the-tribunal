@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-22 21:57 IST
 - **Branch:** `turn-8-final-polish` (from `main` at `f2a6485`)
-- **Commit SHA:** the merge commit of `turn-8-final-polish` on `main` (a commit cannot contain its own SHA)
+- **Commit SHA:** `0008f9e` (merge `96d7e5a`)
 
 ## 1. Functional completeness
 - The `free` preset calls `openrouter/free` first and falls back to `z-ai/glm-5.3:free`. Timeouts are 75s for Advocates and Judges and 60s for Gate B.
@@ -28,5 +28,12 @@
 
 ## 5. Full auditability
 - **Updated:** `CHANGELOG.md`, `docs/ROADMAP.md`, `docs/AUDIT_TRAIL.md`, `docs/DECISIONS.md` (`ADR-002`, `ADR-006`), `docs/BENCHMARK.md`, `docs/COORDINATION_DESIGN.md`, `docs/LESSONS_LEARNED.md`. Turn 7b backfilled as `affbf67` (merge `f2a6485`).
-- **Left as is:** `SPEC.md` still states 45/60/30s for every preset, because changing it needs explicit approval.
+- **Left as is:** `SPEC.md` still stated 45/60/30s for every preset, because changing it needs explicit approval. Approved and synced in the addendum below.
 - **Open risks:** the free tier's daily quota is shared by all visitors, and the real proxy hop count on Railway has not been measured.
+
+## Addendum — Empty-reply retry (2026-12-22 22:03 IST, branch `fix/empty-reply-retry`)
+- **Change:** when the primary model returns HTTP 200 with no content, the client writes a `RETRIED` row with `EMPTY_RESPONSE_CONTENT` and asks the primary once more. A second empty reply fails loudly. The fallback is not used.
+- **Bug found by the new test:** an agent's totals counted only the call that succeeded, so a billed empty reply would have been missing from its card. Totals now cover every call.
+- **Verification:** `pytest -v`: 261 passed, 0 warnings. The 4 new tests cover recovery, two empty replies, the call limit, and the budget cap, and all 4 fail on the old client.
+- **Docs:** `SPEC.md` timeouts and the `AGENTS.md` hosting line synced with approval.
+- **Not tested:** a live run.
