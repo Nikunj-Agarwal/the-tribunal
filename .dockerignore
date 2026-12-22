@@ -1,0 +1,14 @@
+# Patterns match from the repo root only, so nested files need the **/ prefix.
+.git
+.venv/
+**/.env
+**/.env.*
+!.env.example
+data/
+logs/
+tests/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/__pycache__/
+**/*.pyc

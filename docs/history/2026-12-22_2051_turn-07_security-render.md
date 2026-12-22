@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-22 20:51 IST
 - **Branch:** `turn-7-security-render` (from `main` at `d679ce7`)
-- **Commit SHA:** `PENDING` *(backfilled in Turn 8)*
+- **Commit SHA:** `555bdfb` (merge `1323e4f`)
 
 ## 1. Functional completeness
 - **Headers:** a strict CSP and three other security headers on every response, including 413 and 500 errors. The UI files are revalidated on each load.
