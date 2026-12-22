@@ -4,6 +4,52 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 04 (Critic hardening) — 2026-12-22 14:50 IST — Fixes for Audit Findings B1–B5 and I1–I10
+#### Added
+- `src/core/text_safety.py`: `sanitize_text_for_db` strips NUL and replaces lone surrogates before persistence.
+- `src/api/body_limit.py`: ASGI middleware returning `413` for `/api/*` bodies over 64 KB, including chunked bodies.
+- Startup and shutdown recovery of interrupted runs (`INTERRUPTED`), `PERSISTENCE_ERROR` rows for unsavable results, and retry of agents stranded in a terminal run.
+- In-flight budget reservations (`paid_call_reservation_usd`, default `$0.02`) and a token-based cost estimate when a paid model omits `usage.cost`.
+- Retry rate limit (`20`/IP/hour) and `402` pre-check on `POST /api/runs/{run_id}/retry/{role_id}`.
+- 62 test cases, including regressions for every finding (119 total).
+
+#### Changed
+- `ChargeSheet`: size limits on every field; `allowed_verdicts` accepts 2–10 labels from a safe character set and is JSON-encoded in judge prompts.
+- `OpenRouterClient`: exactly one ledger row per dispatched call, including `CANCELLED`; total request deadline; actual returned model on HTTP 200 errors; strict `OPENROUTER_BASE_URL` validation; redaction before truncation.
+- SSE: queues are registered inside the generator, and streams of runs with no active task close after the snapshot.
+- Rate limiting: `TRUSTED_PROXY_HOPS` replaces `TRUST_PROXY_HEADERS` (`true` still maps to `1`), reading the client IP from the right; idle buckets are evicted and capped at 10,000; `.env` loads first.
+- `POST /api/runs/{run_id}/human-judgment` returns `409` before deliberation finishes.
+- Database errors no longer expose SQL through the API, and engines set `hide_parameters=True`.
+- `smoke_openrouter` accepts `--preset` and defaults to `free` instead of the paid `economy` preset.
+- Documented budget-failure precedence, the `"free"` default preset, and single-worker deployment in `SPEC.md` and `docs/COORDINATION_DESIGN.md`.
+
+### Turn 04 — 2026-12-22 01:02 IST — 2-Stage Orchestrator, FastAPI Backend, SSE Streaming & Free-Tier Preset
+#### Added
+- `src/core/analytics.py`: pure Pydantic analytics module (`AgentBudgetBreakdown`, `LatencyDistribution` with `min_ms`/`median_ms`/`p95_ms`/`max_ms` and no `mean_ms`, `LedgerEntryView`, `BudgetMetrics`, `compute_percentile`, `compute_latency_distribution` excluding `BUDGET_BLOCKED`, and `Decimal`-summed `compute_budget_metrics`).
+- `src/core/orchestrator.py`: typed exceptions (`RunNotFoundError`, `RoleNotFoundError`, `RunConflictError`), status/role constants (`TERMINAL_RUN_STATUSES`, `ACTIVE_AGENT_STATUSES`, `ALL_ROLE_IDS`), bounded drop-oldest `RunEventBus` (`maxsize=256`), and `TribunalOrchestrator` enforcing parallel Stage 1 fan-out, DB-verified Gate A barrier, DB-reconstructed Stage 2 judge fan-out, loud failure persistence (`SIMULATED_FAILURE`/`BUDGET_EXCEEDED`/`UNEXPECTED_ERROR` with `redact_secrets`, `gate_b_result_json=None`), `retry_agent` (preserving `simulate_failure_role`), `wait_for_run`, and `shutdown` with zero SQLAlchemy sessions held across `await`.
+- `src/api/` (`__init__.py`, `app.py`, `rate_limit.py`, `routes.py`, `schemas.py`): side-effect-free `create_app` factory and `app` with lifespan teardown (`orchestrator.shutdown()` -> owned `OpenRouterClient.aclose()` -> owned engine `dispose()`), thread-safe `SlidingWindowRateLimiter` (`10/3600s`, `Retry-After`, optional `TRUST_PROXY_HEADERS`), `StrictBaseModel` paired `protocol` + `budget` response contracts (zero verdict synthesis or `mean_ms` fields), and endpoints (`GET /health`, `GET /`, `GET /api/cases/canonical`, `GET /api/models`, `GET /api/runs`, `POST /api/runs` with pre-run `402` guard creating zero phantom DB/ledger rows, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/stream` subscribe-before-snapshot SSE, `POST /api/runs/{run_id}/retry/{role_id}`, `POST /api/runs/{run_id}/human-judgment`).
+- `src/static/index.html`: minimal script-free placeholder page linking `/health`, `/docs`, `/api/cases/canonical`, `/api/models`, and `/api/runs` (full UI scheduled for Turn 5).
+- `tests/test_failure_modes.py`: 12 offline mocked async tests (`httpx.MockTransport`, `sqlite:///:memory:`, `ASGITransport`) covering full 7-agent `"free"` happy path, fallback returned-model capture, Stage 1 failure barrier + targeted retries, `simulate_failure_role="judge_b_mill"` partial failure + recovery (incl. preservation across Stage 1 retry), pre-run `402` & mid-run budget caps, prompt-injection/SQLi safety, SSE streaming, human judgment validation (incl. custom verdicts), IP rate limiting + `trust_proxy_headers`, and basic/error routes.
+- `docs/DECISIONS.md`: appended `ADR-006: Zero-Cost OpenRouter Free-Tier Default & Base URL Override`.
+- `docs/history/2026-12-22_0102_turn-04_orchestrator-api.md`: 5-heading Merge-Readiness Pack record for Turn 04.
+
+#### Changed
+- `src/core/schemas.py`: added `reasoning_effort: Literal["low", "medium", "high"] | None = None` to `ModelSelection`.
+- `config/models.json`: added `"free"` preset (`nvidia/nemotron-3.5-super-vl:free` advocates & Gate B, `z-ai/glm-5.3:free` judge with `reasoning_effort: "low"`, `openrouter/free` fallback) alongside existing `"economy"` and `"frontier_judges"`.
+- `.env.example`: added commented `OPENROUTER_BASE_URL=` optional override documentation.
+- `src/core/openrouter.py`: added `DEFAULT_OPENROUTER_COMPLETIONS_URL`, stage token defaults (`4096`/`8192`/`4096`), `_resolve_completions_endpoint` (`INVALID_BASE_URL` on bad scheme/host), `base_url` env/arg override, `max_tokens` stage-default resolver, idempotent `async def aclose()`, optional `reasoning.effort` payload field (omitted when `None`), actual returned `model` capture into `RawLLMResponse` and ledger writes, and keyword-only `on_status` emitting `RUNNING`/`VALIDATING`/`RETRYING`.
+- `src/scripts/validate_assets.py` & `tests/test_assets.py`: updated expected presets to `{"free", "economy", "frontier_judges"}` and added `"free"` slug & `reasoning_effort == "low"` assertions.
+- `tests/test_db_and_openrouter.py`: updated judge `max_tokens` assertion from `4096` to `8192` and added 4 tests for `reasoning_effort`, `OPENROUTER_BASE_URL` override/validation, actual returned `model` ledger capture, and `on_status` retry sequence.
+- `docs/AUDIT_TRAIL.md` & `docs/ROADMAP.md`: backfilled Turn 3.6 commit SHA `c0cd650` and logged Turn 04 (`[x]`, branch `turn-4-orchestrator-api`, SHA `PENDING`).
+
+#### Verified
+- `git branch --show-current`: `turn-4-orchestrator-api` (exit `0`)
+- `.venv\Scripts\python.exe -m ruff check src tests`: `All checks passed!` (exit `0`)
+- `.venv\Scripts\python.exe -m mypy --strict src`: `Success: no issues found in 23 source files` (exit `0`)
+- `.venv\Scripts\python.exe -m pytest -v`: `57 passed, 2 warnings in 2.96s` (exit `0`; non-blocking `StarletteDeprecationWarning` on `HTTP_422_UNPROCESSABLE_ENTITY` in `src/api/routes.py`)
+- `.venv\Scripts\python.exe -m src.scripts.validate_assets`: `All 9 asset checks passed.` (`3 presets`, exit `0`)
+- `.venv\Scripts\python.exe -m src.scripts.pre_commit_check`: `PASS` on Staged Secret Scan (0 staged files), `ruff`, `mypy --strict`, and `validate_assets` (exit `0`)
+
 ### Turn 03.6 — 2026-12-22 00:32 IST — Checkpoint Fix: `README.md` & `CLAUDE.md`
 #### Added
 - `README.md` (67 lines): concise, audience-scoped entry point for course reviewers and engineers covering overview, Python 3.12 setup (`--retries 1 --timeout 3` pip note + `.env.example` copy), Windows/Unix verification commands (`validate_assets`, `pytest -v`, `mypy --strict src`, `ruff check src tests`, `pre_commit_check`, manual `smoke_openrouter`), truthful Turn 1–3.5 build status, and navigation table linking all 9 governance/design docs.

@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–3 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–4 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
@@ -22,3 +22,27 @@ Generalizable rules distilled from Turns 1–3 of **The Tribunal**. Read this do
 
 7. **State output schemas and hard rules explicitly at both the head and foot of agent prompts, and verify them deterministically in code.**
    Long role profiles and fenced inputs dilute instructions placed in only one position. Repeat critical rules and exact output schema constraints at the top and bottom of prompts for clarity, while relying on deterministic Gate A validators—never prompt compliance alone—to enforce contracts at runtime.
+
+8. **Redact secrets before truncating text, never after.**
+   Truncation can cut a key in half, and the surviving prefix no longer matches any redaction pattern. Test with a secret that straddles the cut and matches no known key format.
+
+9. **Bound outbound calls with a total deadline, not only `httpx.Timeout`.**
+   `httpx` timeouts apply to each read, so a server dripping one byte at a time never trips them. Wrap the whole request and body read in `asyncio.timeout(...)`.
+
+10. **Sanitize model text before every database write.**
+    `json.loads` accepts lone UTF-16 surrogates and NUL characters that SQLite or PostgreSQL refuse to store. Replace or strip them recursively, because one unsavable character can otherwise strand a run.
+
+11. **Constrain and JSON-encode user-supplied values interpolated into a system prompt.**
+    XML fencing protects only what sits inside the fence. Enum-like inputs such as verdict labels need a strict character allowlist at the schema and `json.dumps` at the point of interpolation.
+
+12. **Inspect every result of `asyncio.gather(..., return_exceptions=True)`.**
+    The flag turns exceptions into return values, so ignoring the results hides failures completely. Log each exception and persist a loud `FAILED` state for the task that raised it.
+
+13. **Reserve budget before dispatching concurrent work.**
+    Checking recorded spend lets every parallel call pass before any cost is written. Hold a worst-case reservation from the check until the ledger row commits.
+
+14. **Give in-memory task state a recovery path.**
+    A restart loses active tasks but not their database rows. Finalize unfinished work on cancellation and again at startup, and never let a stream wait on a run that nothing is executing.
+
+15. **Prove a regression test fails without its fix.**
+    Revert or mutate each fix in a scratch copy and confirm a test catches it. A test that accepts either outcome, or asserts current behaviour, confirms the bug instead of catching it.

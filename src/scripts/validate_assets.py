@@ -17,7 +17,7 @@ EXPECTED_ADVOCATES = frozenset(
     {"jon_snow", "tyrion_lannister", "daenerys_targaryen", "grey_worm"}
 )
 EXPECTED_JUDGES = frozenset({"judge_a_kant", "judge_b_mill", "judge_c_arendt"})
-EXPECTED_PRESETS = frozenset({"economy", "frontier_judges"})
+EXPECTED_PRESETS = frozenset({"free", "economy", "frontier_judges"})
 
 
 def _load_and_validate(path: Path, model_cls: type[TModel]) -> TModel:

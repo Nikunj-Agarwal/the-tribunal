@@ -96,17 +96,19 @@ def create_db_engine(database_url: str | None = None) -> Engine:
                 normalized_url,
                 connect_args={"check_same_thread": False},
                 poolclass=StaticPool,
+                hide_parameters=True,
             )
 
         ensure_sqlite_directory(normalized_url)
         engine = create_engine(
             normalized_url,
             connect_args={"check_same_thread": False, "timeout": 30},
+            hide_parameters=True,
         )
         _attach_sqlite_pragmas(engine)
         return engine
 
-    return create_engine(normalized_url, pool_pre_ping=True)
+    return create_engine(normalized_url, pool_pre_ping=True, hide_parameters=True)
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:

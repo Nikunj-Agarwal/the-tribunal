@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import math
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import count
 from typing import Any, Generic, Literal, TypeVar
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
@@ -33,6 +37,7 @@ from src.core.schemas import (
     ModelsConfig,
     ModelSelection,
 )
+from src.core.text_safety import sanitize_text_for_db
 from src.db.repository import SpendSummary, get_spend_summary, record_ledger_entry
 from src.db.session import session_scope
 
@@ -43,7 +48,22 @@ TResult = TypeVar("TResult")
 StageType = Literal["advocate", "judge", "gate_b_auditor"]
 
 RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 502, 503, 504})
+DEFAULT_OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_ADVOCATE_MAX_TOKENS = 4096
+DEFAULT_JUDGE_MAX_TOKENS = 8192
+DEFAULT_GATE_B_MAX_TOKENS = 4096
+DEFAULT_PAID_CALL_RESERVATION_USD = 0.02
+FREE_ROUTER_MODEL_ID = "openrouter/free"
+MAX_MODEL_ID_LENGTH = 128
+MAX_ERROR_DETAIL_CHARS = 300
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+# Deliberately conservative rates used only when a paid model omits usage.cost.
+_FALLBACK_INPUT_USD_PER_TOKEN = Decimal("1.00") / Decimal(1_000_000)
+_FALLBACK_OUTPUT_USD_PER_TOKEN = Decimal("3.00") / Decimal(1_000_000)
+_FALLBACK_MIN_COST_USD = Decimal("0.0001")
+StatusCallback = Callable[[str, int], Awaitable[None] | None]
+LedgerStatus = Literal["SUCCEEDED", "RETRIED", "FAILED", "CANCELLED", "BUDGET_BLOCKED"]
 
 
 class OpenRouterError(Exception):
@@ -164,8 +184,13 @@ class _AttemptFailure(Exception):
 
 @dataclass(frozen=True)
 class _SingleHttpOutcome:
-    """Result of one outbound HTTP request before retry/fallback or Gate A handling."""
+    """Result of one outbound HTTP request before retry/fallback or Gate A handling.
 
+    ``model_id`` is the model named in the response payload, or the requested model when
+    no payload named one.
+    """
+
+    model_id: str
     raw: RawLLMResponse | None = None
     error: OpenRouterTransportError | OpenRouterResponseError | None = None
     retryable: bool = False
@@ -173,6 +198,48 @@ class _SingleHttpOutcome:
     tokens_out: int = 0
     cost_usd: float = 0.0
     latency_ms: int = 0
+
+
+@dataclass(frozen=True)
+class _Reservation:
+    """Worst-case cost held against budget caps while one HTTP call is in flight."""
+
+    run_id: str | None
+    amount_usd: Decimal
+
+
+@dataclass
+class _CallTicket:
+    """One dispatched HTTP call, tracked until its single ledger row is settled."""
+
+    reservation_id: int
+    run_id: str | None
+    role_id: str
+    role_version: str
+    model_id: str
+    started_at: float = field(default_factory=time.perf_counter)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+    latency_ms: int | None = None
+    settled: bool = False
+
+    def apply(self, outcome: _SingleHttpOutcome) -> None:
+        """Copy billing facts from a completed HTTP exchange."""
+        self.model_id = outcome.model_id
+        self.tokens_in = outcome.tokens_in
+        self.tokens_out = outcome.tokens_out
+        self.cost_usd = outcome.cost_usd
+        self.latency_ms = outcome.latency_ms
+
+
+def is_free_model(model_id: str) -> bool:
+    """Return True for OpenRouter zero-cost slugs (``*:free`` and ``openrouter/free``)."""
+    return model_id.endswith(":free") or model_id == FREE_ROUTER_MODEL_ID
+
+
+def _elapsed_ms(started_at: float) -> int:
+    return max(0, int(round((time.perf_counter() - started_at) * 1000)))
 
 
 def resolve_model_selection(
@@ -207,6 +274,59 @@ def resolve_model_selection(
     )
 
 
+def _resolve_completions_endpoint(raw_url: str) -> str:
+    """Validate and normalize a base or completions URL to ``.../chat/completions``.
+
+    Every request carries the API key, so plain HTTP is accepted only for loopback hosts.
+    Errors never echo the URL because it may embed credentials.
+    """
+
+    def _reject(reason: str) -> OpenRouterConfigError:
+        return OpenRouterConfigError(
+            f"Invalid OPENROUTER_BASE_URL: {reason}", error_code="INVALID_BASE_URL"
+        )
+
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return DEFAULT_OPENROUTER_COMPLETIONS_URL
+
+    try:
+        parsed = urlsplit(cleaned)
+        host = parsed.hostname
+        _ = parsed.port  # Property access validates the port.
+    except ValueError as exc:
+        raise _reject("the URL could not be parsed.") from exc
+
+    if parsed.scheme not in {"http", "https"} or not host:
+        raise _reject("expected an https URL with a non-empty host.")
+    if parsed.scheme == "http" and host not in _LOOPBACK_HOSTS:
+        raise _reject("plain http is allowed only for loopback hosts; use https.")
+    if parsed.username is not None or parsed.password is not None:
+        raise _reject("embedded credentials are not allowed.")
+    if "?" in cleaned or "#" in cleaned:
+        raise _reject("query strings and fragments are not allowed.")
+
+    if cleaned.endswith("/chat/completions"):
+        return cleaned
+    return f"{cleaned}/chat/completions"
+
+
+async def _emit_status(
+    callback: StatusCallback | None,
+    status: str,
+    attempt: int,
+) -> None:
+    if callback is None:
+        return
+    try:
+        result = callback(status, attempt)
+        if inspect.isawaitable(result):
+            await result
+    except Exception:
+        # Progress reporting is best effort: it must never abort a billed call.
+        logger.exception("Status callback failed for status=%s attempt=%d.", status, attempt)
+
+
 def _coerce_non_negative_int(value: Any, *, default: int = 0) -> int:
     if isinstance(value, bool):
         return default
@@ -222,13 +342,37 @@ def _coerce_non_negative_int(value: Any, *, default: int = 0) -> int:
     return default
 
 
+def _estimate_missing_cost(model_id: str, tokens_in: int, tokens_out: int) -> float:
+    """Conservatively price a call whose provider reported no usable ``usage.cost``."""
+    if is_free_model(model_id) or tokens_in + tokens_out <= 0:
+        return 0.0
+    estimate = (
+        tokens_in * _FALLBACK_INPUT_USD_PER_TOKEN + tokens_out * _FALLBACK_OUTPUT_USD_PER_TOKEN
+    )
+    return float(max(estimate, _FALLBACK_MIN_COST_USD))
+
+
+def _parse_reported_cost(raw_cost: Any) -> float | None:
+    if raw_cost is None or isinstance(raw_cost, bool):
+        return None
+    try:
+        cost_usd = float(raw_cost)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return cost_usd if math.isfinite(cost_usd) and cost_usd >= 0.0 else None
+
+
 def _extract_usage(
     payload: Mapping[str, Any],
     *,
     role_id: str,
-    model_id: str,
-    warn_on_missing_cost: bool,
+    requested_model_id: str,
 ) -> tuple[int, int, float]:
+    """Return token counts and cost, estimating the cost when a paid call omits it.
+
+    Free or paid status follows the *requested* slug, because that is what is billed and
+    providers may drop the ``:free`` suffix from the model they echo back.
+    """
     usage_raw = payload.get("usage")
     usage: Mapping[str, Any] = usage_raw if isinstance(usage_raw, Mapping) else {}
 
@@ -243,68 +387,39 @@ def _extract_usage(
     tokens_out = _coerce_non_negative_int(raw_out, default=0)
 
     raw_cost = usage.get("cost")
-    if raw_cost is None:
-        if warn_on_missing_cost:
-            logger.warning(
-                "OpenRouter response missing usage.cost for role=%s model=%s; "
-                "defaulting cost_usd=0.0.",
-                role_id,
-                model_id,
-            )
-        return tokens_in, tokens_out, 0.0
+    reported_cost = _parse_reported_cost(raw_cost)
+    if reported_cost is not None:
+        return tokens_in, tokens_out, reported_cost
 
-    if isinstance(raw_cost, bool):
-        if warn_on_missing_cost:
-            logger.warning(
-                "OpenRouter response had boolean usage.cost=%r for role=%s model=%s; "
-                "defaulting cost_usd=0.0.",
-                raw_cost,
-                role_id,
-                model_id,
-            )
-        return tokens_in, tokens_out, 0.0
-
-    try:
-        cost_usd = float(raw_cost)
-    except (TypeError, ValueError):
-        if warn_on_missing_cost:
-            logger.warning(
-                "OpenRouter response had invalid usage.cost=%r for role=%s model=%s; "
-                "defaulting cost_usd=0.0.",
-                raw_cost,
-                role_id,
-                model_id,
-            )
-        return tokens_in, tokens_out, 0.0
-
-    if not math.isfinite(cost_usd) or cost_usd < 0.0:
-        if warn_on_missing_cost:
-            logger.warning(
-                "OpenRouter response had out-of-range usage.cost=%r for role=%s model=%s; "
-                "defaulting cost_usd=0.0.",
-                raw_cost,
-                role_id,
-                model_id,
-            )
-        return tokens_in, tokens_out, 0.0
-
+    cost_usd = _estimate_missing_cost(requested_model_id, tokens_in, tokens_out)
+    logger.warning(
+        "OpenRouter response had missing or invalid usage.cost=%r for role=%s model=%s; "
+        "recording cost_usd=%.6f.",
+        raw_cost,
+        role_id,
+        requested_model_id,
+        cost_usd,
+    )
     return tokens_in, tokens_out, cost_usd
+
+
+def _sanitize_error_detail(text: str) -> str:
+    """Redact secrets first, then truncate, so no partial key survives the cut."""
+    return redact_secrets(text)[:MAX_ERROR_DETAIL_CHARS]
 
 
 def _extract_http_error_detail(response: httpx.Response) -> str:
     try:
         payload = response.json()
-    except ValueError:
-        text = response.text.strip()
-        return redact_secrets(text[:300]) if text else ""
+    except (ValueError, RecursionError):
+        return _sanitize_error_detail(response.text.strip())
 
     if isinstance(payload, Mapping) and payload.get("error") is not None:
         err = payload["error"]
         if isinstance(err, Mapping):
-            msg = err.get("message") or err
-            return redact_secrets(str(msg)[:300])
-        return redact_secrets(str(err)[:300])
-    return redact_secrets(json.dumps(payload, ensure_ascii=False)[:300])
+            return _sanitize_error_detail(str(err.get("message") or err))
+        return _sanitize_error_detail(str(err))
+    return _sanitize_error_detail(json.dumps(payload, ensure_ascii=False))
 
 
 def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
@@ -349,7 +464,8 @@ def _build_gate_a_retry_messages(
         "Fix all listed violations and return only a complete valid JSON object:\n"
         f"{violation_lines}"
     )
-    return [*base_messages, {"role": "user", "content": feedback}]
+    # Violation fields may quote model-chosen keys, which must stay UTF-8 encodable.
+    return [*base_messages, {"role": "user", "content": sanitize_text_for_db(feedback)}]
 
 
 class OpenRouterClient:
@@ -361,15 +477,24 @@ class OpenRouterClient:
         session: Session | None = None,
         models_config: ModelsConfig | None = None,
         api_key: str | None = None,
-        base_url: str = DEFAULT_OPENROUTER_BASE_URL,
+        base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         advocate_timeout_s: float = 45.0,
         judge_timeout_s: float = 60.0,
         gate_b_timeout_s: float = 30.0,
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
+        advocate_max_tokens: int = DEFAULT_ADVOCATE_MAX_TOKENS,
+        judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
+        gate_b_max_tokens: int = DEFAULT_GATE_B_MAX_TOKENS,
         advocate_temperature: float = 0.3,
         judge_temperature: float = 0.1,
+        paid_call_reservation_usd: float = DEFAULT_PAID_CALL_RESERVATION_USD,
     ) -> None:
+        if not math.isfinite(paid_call_reservation_usd) or paid_call_reservation_usd < 0:
+            raise OpenRouterConfigError(
+                "paid_call_reservation_usd must be a finite amount >= 0.",
+                error_code="INVALID_RESERVATION_CONFIG",
+            )
         self._session_factory = session_factory
         self._session = session
         self.models_config = (
@@ -377,14 +502,44 @@ class OpenRouterClient:
         )
         raw_key = os.environ.get("OPENROUTER_API_KEY", "") if api_key is None else api_key
         self._api_key = raw_key.strip()
-        self.base_url = base_url.rstrip("/")
+        if base_url is not None and base_url.strip():
+            resolved_raw_url = base_url
+        else:
+            env_url = os.environ.get("OPENROUTER_BASE_URL", "")
+            resolved_raw_url = env_url if env_url.strip() else DEFAULT_OPENROUTER_COMPLETIONS_URL
+        self.completions_url = _resolve_completions_endpoint(resolved_raw_url)
+        self.base_url = self.completions_url.removesuffix("/chat/completions")
         self._transport = transport
         self.advocate_timeout_s = advocate_timeout_s
         self.judge_timeout_s = judge_timeout_s
         self.gate_b_timeout_s = gate_b_timeout_s
         self.max_tokens = max_tokens
+        self.advocate_max_tokens = advocate_max_tokens
+        self.judge_max_tokens = judge_max_tokens
+        self.gate_b_max_tokens = gate_b_max_tokens
         self.advocate_temperature = advocate_temperature
         self.judge_temperature = judge_temperature
+        self.paid_call_reservation_usd = paid_call_reservation_usd
+        self._budget_lock = asyncio.Lock()
+        self._reservations: dict[int, _Reservation] = {}
+        self._reservation_ids = count(1)
+
+    async def aclose(self) -> None:
+        """Idempotent async shutdown hook for lifecycle symmetry.
+
+        Outbound requests use scoped ``async with httpx.AsyncClient(...)`` contexts,
+        so no persistent client socket is held open across calls.
+        """
+        return None
+
+    def _resolve_max_tokens(self, stage: StageType) -> int:
+        if self.max_tokens is not None:
+            return self.max_tokens
+        if stage == "advocate":
+            return self.advocate_max_tokens
+        if stage == "judge":
+            return self.judge_max_tokens
+        return self.gate_b_max_tokens
 
     def _with_db_session(self, fn: Callable[[Session], TResult]) -> TResult:
         if self._session_factory is not None:
@@ -398,19 +553,65 @@ class OpenRouterClient:
             error_code="MISSING_DB_SESSION",
         )
 
-    def _check_budget_guard(
+    def _find_exceeded_caps(
+        self,
+        summary: SpendSummary,
+        *,
+        run_id: str | None,
+        amount_usd: Decimal,
+    ) -> tuple[str, ...]:
+        """Return caps that recorded spend, in-flight calls, and this call would break."""
+        reserved_total = sum((r.amount_usd for r in self._reservations.values()), Decimal(0))
+        reserved_run = sum(
+            (r.amount_usd for r in self._reservations.values() if r.run_id == run_id),
+            Decimal(0),
+        )
+        checks = [
+            (
+                "daily",
+                summary.daily_spend_usd,
+                reserved_total,
+                summary.daily_system_cap_usd,
+            ),
+            (
+                "lifetime",
+                summary.lifetime_spend_usd,
+                reserved_total,
+                summary.lifetime_system_cap_usd,
+            ),
+        ]
+        if run_id is not None:
+            checks.insert(
+                0, ("run", summary.run_spend_usd, reserved_run, summary.max_run_cost_usd)
+            )
+        return tuple(
+            name
+            for name, spend, reserved, cap in checks
+            if name in summary.exceeded_caps
+            or Decimal(str(spend)) + reserved + amount_usd > Decimal(str(cap))
+        )
+
+    async def _reserve_call_budget(
         self,
         *,
         run_id: str | None,
         role_id: str,
         role_version: str,
         model_id: str,
-    ) -> bool:
-        def _inspect(db_session: Session) -> tuple[SpendSummary, bool]:
+    ) -> tuple[_CallTicket, bool]:
+        """Atomically check every cap and hold this call's worst-case cost until settled."""
+        amount_usd = (
+            Decimal(0)
+            if is_free_model(model_id)
+            else Decimal(str(self.paid_call_reservation_usd))
+        )
+
+        def _inspect(db_session: Session) -> tuple[SpendSummary, tuple[str, ...]]:
             summary = get_spend_summary(
                 db_session, self.models_config.budget, run_id=run_id
             )
-            if summary.cap_exceeded:
+            exceeded = self._find_exceeded_caps(summary, run_id=run_id, amount_usd=amount_usd)
+            if exceeded:
                 record_ledger_entry(
                     db_session,
                     run_id=run_id,
@@ -424,10 +625,15 @@ class OpenRouterClient:
                     status="BUDGET_BLOCKED",
                     error_code="BUDGET_EXCEEDED",
                 )
-            return summary, summary.alert_triggered
+            return summary, exceeded
 
-        summary, alert_triggered = self._with_db_session(_inspect)
-        if alert_triggered:
+        async with self._budget_lock:
+            summary, exceeded_caps = self._with_db_session(_inspect)
+            if not exceeded_caps:
+                reservation_id = next(self._reservation_ids)
+                self._reservations[reservation_id] = _Reservation(run_id, amount_usd)
+
+        if summary.alert_triggered:
             logger.warning(
                 "Budget alert threshold (>=%d%%) reached for caps=%s "
                 "(run=$%.4f/$%.4f, daily=$%.4f/$%.4f, lifetime=$%.4f/$%.4f).",
@@ -441,48 +647,88 @@ class OpenRouterClient:
                 summary.lifetime_system_cap_usd,
             )
 
-        if summary.cap_exceeded:
+        if exceeded_caps:
             raise BudgetExceededError(
                 (
-                    f"Budget cap exceeded for {list(summary.exceeded_caps)} "
+                    f"Budget cap exceeded for {list(exceeded_caps)} "
                     f"(run=${summary.run_spend_usd:.4f}/${summary.max_run_cost_usd:.4f}, "
                     f"daily=${summary.daily_spend_usd:.4f}/${summary.daily_system_cap_usd:.4f}, "
-                    f"lifetime=${summary.lifetime_spend_usd:.4f}/${summary.lifetime_system_cap_usd:.4f})."
+                    f"lifetime=${summary.lifetime_spend_usd:.4f}/"
+                    f"${summary.lifetime_system_cap_usd:.4f}; "
+                    f"this call reserves ${amount_usd:.4f} on top of other in-flight calls)."
                 ),
                 summary=summary,
-                exceeded_caps=summary.exceeded_caps,
+                exceeded_caps=exceeded_caps,
             )
-        return alert_triggered
+        ticket = _CallTicket(
+            reservation_id=reservation_id,
+            run_id=run_id,
+            role_id=role_id,
+            role_version=role_version,
+            model_id=model_id,
+        )
+        return ticket, summary.alert_triggered
 
-    def _record_ledger(
+    def _settle_call(
         self,
-        *,
-        run_id: str | None,
-        role_id: str,
-        role_version: str,
-        model_id: str,
-        tokens_in: int,
-        tokens_out: int,
-        cost_usd: float,
-        latency_ms: int,
-        status: Literal["SUCCEEDED", "RETRIED", "FAILED", "BUDGET_BLOCKED"],
-        error_code: str | None,
+        ticket: _CallTicket,
+        status: LedgerStatus,
+        error_code: str | None = None,
     ) -> None:
-        self._with_db_session(
-            lambda db_session: record_ledger_entry(
+        """Write the single ledger row for a dispatched call, then release its reservation.
+
+        Synchronous on purpose: nothing can cancel it between the write and the release.
+        """
+        if ticket.settled:
+            return
+        ticket.settled = True
+        latency_ms = (
+            ticket.latency_ms if ticket.latency_ms is not None else _elapsed_ms(ticket.started_at)
+        )
+
+        def _write(db_session: Session) -> None:
+            record_ledger_entry(
                 db_session,
-                run_id=run_id,
-                role_id=role_id,
-                role_version=role_version,
-                model_id=model_id,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                cost_usd=cost_usd,
+                run_id=ticket.run_id,
+                role_id=ticket.role_id,
+                role_version=ticket.role_version,
+                model_id=ticket.model_id,
+                tokens_in=ticket.tokens_in,
+                tokens_out=ticket.tokens_out,
+                cost_usd=ticket.cost_usd,
                 latency_ms=latency_ms,
                 status=status,
                 error_code=error_code,
             )
-        )
+
+        try:
+            try:
+                self._with_db_session(_write)
+            except Exception:
+                logger.exception(
+                    "Ledger write failed for role=%s model=%s; retrying once.",
+                    ticket.role_id,
+                    ticket.model_id,
+                )
+                self._with_db_session(_write)
+        finally:
+            self._reservations.pop(ticket.reservation_id, None)
+
+    def _settle_interrupted_call(self, ticket: _CallTicket, exc: BaseException) -> None:
+        """Settle a call aborted by ``exc`` without masking the original exception."""
+        cancelled = isinstance(exc, asyncio.CancelledError)
+        try:
+            self._settle_call(
+                ticket,
+                "CANCELLED" if cancelled else "FAILED",
+                "CANCELLED" if cancelled else "UNEXPECTED_ERROR",
+            )
+        except Exception:
+            logger.exception(
+                "Could not record ledger row for aborted call role=%s model=%s.",
+                ticket.role_id,
+                ticket.model_id,
+            )
 
     async def _send_single_http_request(
         self,
@@ -495,13 +741,8 @@ class OpenRouterClient:
         max_tokens: int,
         fallback_used: bool,
         http_attempts: int,
+        reasoning_effort: Literal["low", "medium", "high"] | None = None,
     ) -> _SingleHttpOutcome:
-        if not self._api_key and self._transport is None:
-            raise OpenRouterConfigError(
-                "OPENROUTER_API_KEY is missing or empty.",
-                error_code="MISSING_API_KEY",
-            )
-
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -515,44 +756,51 @@ class OpenRouterClient:
             "response_format": {"type": "json_object"},
             "usage": {"include": True},
         }
-        endpoint = f"{self.base_url}/chat/completions"
+        if reasoning_effort is not None:
+            request_body["reasoning"] = {"effort": reasoning_effort}
 
         started_at = time.perf_counter()
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout_s),
-                transport=self._transport,
-            ) as client:
-                response = await client.post(endpoint, headers=headers, json=request_body)
-        except httpx.TimeoutException as exc:
-            latency_ms = max(0, int(round((time.perf_counter() - started_at) * 1000)))
-            safe_msg = redact_secrets(str(exc))
+            # httpx timeouts apply per read, so a slow drip could outlive them; the outer
+            # deadline bounds connect, send, and the complete body read together.
+            async with asyncio.timeout(timeout_s):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(timeout_s),
+                    transport=self._transport,
+                ) as client:
+                    response = await client.post(
+                        self.completions_url, headers=headers, json=request_body
+                    )
+        except (TimeoutError, httpx.TimeoutException) as exc:
             return _SingleHttpOutcome(
+                model_id=model_id,
                 error=OpenRouterTransportError(
                     f"OpenRouter request timed out after {timeout_s}s "
-                    f"for model {model_id}: {safe_msg}",
+                    f"for model {model_id}: {redact_secrets(str(exc))}",
                     error_code="OPENROUTER_TIMEOUT",
                 ),
                 retryable=True,
-                latency_ms=latency_ms,
+                latency_ms=_elapsed_ms(started_at),
             )
-        except httpx.TransportError as exc:
-            latency_ms = max(0, int(round((time.perf_counter() - started_at) * 1000)))
-            safe_msg = redact_secrets(str(exc))
+        except httpx.RequestError as exc:
+            # TransportError plus non-transport failures such as DecodingError.
             return _SingleHttpOutcome(
+                model_id=model_id,
                 error=OpenRouterTransportError(
-                    f"OpenRouter transport error for model {model_id}: {safe_msg}",
+                    f"OpenRouter transport error for model {model_id}: "
+                    f"{redact_secrets(str(exc))}",
                     error_code="OPENROUTER_TRANSPORT_ERROR",
                 ),
-                retryable=True,
-                latency_ms=latency_ms,
+                retryable=isinstance(exc, httpx.TransportError),
+                latency_ms=_elapsed_ms(started_at),
             )
 
-        latency_ms = max(0, int(round((time.perf_counter() - started_at) * 1000)))
+        latency_ms = _elapsed_ms(started_at)
         if response.status_code != 200:
             detail = _extract_http_error_detail(response)
             detail_suffix = f": {detail}" if detail else ""
             return _SingleHttpOutcome(
+                model_id=model_id,
                 error=OpenRouterTransportError(
                     f"OpenRouter returned HTTP {response.status_code} "
                     f"for model {model_id}{detail_suffix}",
@@ -565,64 +813,62 @@ class OpenRouterClient:
 
         try:
             payload = response.json()
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             return _SingleHttpOutcome(
+                model_id=model_id,
                 error=OpenRouterResponseError(
-                    f"OpenRouter HTTP 200 body is not valid JSON for model {model_id}: {exc}",
+                    f"OpenRouter HTTP 200 body is not valid JSON for model {model_id}: "
+                    f"{_sanitize_error_detail(str(exc))}",
                     error_code="INVALID_RESPONSE_JSON",
                 ),
-                retryable=False,
                 latency_ms=latency_ms,
             )
 
         if not isinstance(payload, Mapping):
             return _SingleHttpOutcome(
+                model_id=model_id,
                 error=OpenRouterResponseError(
                     f"OpenRouter HTTP 200 JSON root must be an object for model {model_id}.",
                     error_code="INVALID_RESPONSE_PAYLOAD",
                 ),
-                retryable=False,
                 latency_ms=latency_ms,
             )
 
-        if "error" in payload and payload["error"] is not None:
-            tokens_in, tokens_out, cost_usd = _extract_usage(
-                payload,
-                role_id=role_id,
-                model_id=model_id,
-                warn_on_missing_cost=False,
-            )
-            err_obj = payload["error"]
+        raw_model = payload.get("model")
+        returned_model = (
+            sanitize_text_for_db(raw_model).strip()[:MAX_MODEL_ID_LENGTH]
+            if isinstance(raw_model, str)
+            else ""
+        )
+        actual_model_id = returned_model or model_id
+        tokens_in, tokens_out, cost_usd = _extract_usage(
+            payload, role_id=role_id, requested_model_id=model_id
+        )
+
+        response_error: OpenRouterResponseError | None = None
+        content = ""
+        err_obj = payload.get("error")
+        if err_obj is not None:
             err_msg = (
                 str(err_obj.get("message") or err_obj)
                 if isinstance(err_obj, Mapping)
                 else str(err_obj)
             )
-            return _SingleHttpOutcome(
-                error=OpenRouterResponseError(
-                    f"OpenRouter API error payload for model {model_id}: {redact_secrets(err_msg)}",
-                    error_code="OPENROUTER_API_ERROR",
-                ),
-                retryable=False,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                cost_usd=cost_usd,
-                latency_ms=latency_ms,
+            response_error = OpenRouterResponseError(
+                f"OpenRouter API error payload for model {actual_model_id}: "
+                f"{_sanitize_error_detail(err_msg)}",
+                error_code="OPENROUTER_API_ERROR",
             )
+        else:
+            try:
+                content = _extract_content_from_http_200(payload)
+            except OpenRouterResponseError as exc:
+                response_error = exc
 
-        tokens_in, tokens_out, cost_usd = _extract_usage(
-            payload,
-            role_id=role_id,
-            model_id=model_id,
-            warn_on_missing_cost=True,
-        )
-
-        try:
-            content = _extract_content_from_http_200(payload)
-        except OpenRouterResponseError as exc:
+        if response_error is not None:
             return _SingleHttpOutcome(
-                error=exc,
-                retryable=False,
+                model_id=actual_model_id,
+                error=response_error,
                 tokens_in=tokens_in,
                 tokens_out=tokens_out,
                 cost_usd=cost_usd,
@@ -630,9 +876,10 @@ class OpenRouterClient:
             )
 
         return _SingleHttpOutcome(
+            model_id=actual_model_id,
             raw=RawLLMResponse(
                 content=content,
-                model_id=model_id,
+                model_id=actual_model_id,
                 tokens_in=tokens_in,
                 tokens_out=tokens_out,
                 cost_usd=cost_usd,
@@ -657,153 +904,97 @@ class OpenRouterClient:
         timeout_s: float,
         max_tokens: int,
         run_id: str | None,
-        defer_success_ledger: bool,
-    ) -> tuple[RawLLMResponse, bool, int]:
-        primary_model = model_selection.primary
-        alert_triggered = self._check_budget_guard(
-            run_id=run_id,
-            role_id=role_id,
-            role_version=role_version,
-            model_id=primary_model,
-        )
+    ) -> tuple[RawLLMResponse, bool, int, _CallTicket]:
+        """Call the primary model, then the fallback once on a retryable failure.
 
-        primary_outcome = await self._send_single_http_request(
-            messages=messages,
-            model_id=primary_model,
-            role_id=role_id,
-            temperature=temperature,
-            timeout_s=timeout_s,
-            max_tokens=max_tokens,
-            fallback_used=False,
-            http_attempts=1,
-        )
-        if primary_outcome.raw is not None:
-            if not defer_success_ledger:
-                self._record_ledger(
-                    run_id=run_id,
-                    role_id=role_id,
-                    role_version=role_version,
-                    model_id=primary_model,
-                    tokens_in=primary_outcome.raw.tokens_in,
-                    tokens_out=primary_outcome.raw.tokens_out,
-                    cost_usd=primary_outcome.raw.cost_usd,
-                    latency_ms=primary_outcome.raw.latency_ms,
-                    status="SUCCEEDED",
-                    error_code=None,
-                )
-            return primary_outcome.raw, alert_triggered, primary_outcome.raw.latency_ms
-
-        if primary_outcome.error is None:
-            raise OpenRouterError(
-                "Missing error details for failed primary OpenRouter attempt.",
-                error_code="INTERNAL_ERROR",
+        Failed calls are settled here. A successful call is returned with its unsettled
+        ticket: the caller owns it and must settle it once validation finishes.
+        """
+        if not self._api_key and self._transport is None:
+            raise OpenRouterConfigError(
+                "OPENROUTER_API_KEY is missing or empty.",
+                error_code="MISSING_API_KEY",
             )
-        if not primary_outcome.retryable:
-            self._record_ledger(
+
+        async def _dispatch(
+            model_id: str, *, is_fallback: bool
+        ) -> tuple[_SingleHttpOutcome, _CallTicket, bool]:
+            ticket, alert = await self._reserve_call_budget(
                 run_id=run_id,
                 role_id=role_id,
                 role_version=role_version,
-                model_id=primary_model,
-                tokens_in=primary_outcome.tokens_in,
-                tokens_out=primary_outcome.tokens_out,
-                cost_usd=primary_outcome.cost_usd,
-                latency_ms=primary_outcome.latency_ms,
-                status="FAILED",
-                error_code=primary_outcome.error.error_code,
+                model_id=model_id,
             )
+            try:
+                outcome = await self._send_single_http_request(
+                    messages=messages,
+                    model_id=model_id,
+                    role_id=role_id,
+                    temperature=temperature,
+                    timeout_s=timeout_s,
+                    max_tokens=max_tokens,
+                    fallback_used=is_fallback,
+                    http_attempts=2 if is_fallback else 1,
+                    reasoning_effort=model_selection.reasoning_effort,
+                )
+            except BaseException as exc:
+                self._settle_interrupted_call(ticket, exc)
+                raise
+            ticket.apply(outcome)
+            return outcome, ticket, alert
+
+        primary, primary_ticket, alert_triggered = await _dispatch(
+            model_selection.primary, is_fallback=False
+        )
+        if primary.raw is not None:
+            return primary.raw, alert_triggered, primary.latency_ms, primary_ticket
+
+        primary_error = primary.error or OpenRouterResponseError(
+            "Missing error details for failed primary OpenRouter attempt.",
+            error_code="INTERNAL_ERROR",
+        )
+        if not primary.retryable:
+            self._settle_call(primary_ticket, "FAILED", primary_error.error_code)
             raise _AttemptFailure(
-                primary_outcome.error,
-                model_id=primary_model,
-                tokens_in=primary_outcome.tokens_in,
-                tokens_out=primary_outcome.tokens_out,
-                cost_usd=primary_outcome.cost_usd,
-                total_latency_ms=primary_outcome.latency_ms,
+                primary_error,
+                model_id=primary.model_id,
+                tokens_in=primary.tokens_in,
+                tokens_out=primary.tokens_out,
+                cost_usd=primary.cost_usd,
+                total_latency_ms=primary.latency_ms,
                 budget_alert_triggered=alert_triggered,
             )
 
         logger.warning(
             "Primary model %s failed with retryable error [%s] for role=%s; "
             "retrying once on fallback %s.",
-            primary_model,
-            primary_outcome.error.error_code,
+            model_selection.primary,
+            primary_error.error_code,
             role_id,
             model_selection.fallback,
         )
-        self._record_ledger(
-            run_id=run_id,
-            role_id=role_id,
-            role_version=role_version,
-            model_id=primary_model,
-            tokens_in=primary_outcome.tokens_in,
-            tokens_out=primary_outcome.tokens_out,
-            cost_usd=primary_outcome.cost_usd,
-            latency_ms=primary_outcome.latency_ms,
-            status="RETRIED",
-            error_code=primary_outcome.error.error_code,
-        )
+        self._settle_call(primary_ticket, "RETRIED", primary_error.error_code)
 
-        fallback_model = model_selection.fallback
-        fallback_alert = self._check_budget_guard(
-            run_id=run_id,
-            role_id=role_id,
-            role_version=role_version,
-            model_id=fallback_model,
+        fallback, fallback_ticket, fallback_alert = await _dispatch(
+            model_selection.fallback, is_fallback=True
         )
         alert_triggered = alert_triggered or fallback_alert
+        combined_latency_ms = primary.latency_ms + fallback.latency_ms
+        if fallback.raw is not None:
+            return fallback.raw, alert_triggered, combined_latency_ms, fallback_ticket
 
-        fallback_outcome = await self._send_single_http_request(
-            messages=messages,
-            model_id=fallback_model,
-            role_id=role_id,
-            temperature=temperature,
-            timeout_s=timeout_s,
-            max_tokens=max_tokens,
-            fallback_used=True,
-            http_attempts=2,
+        fallback_error = fallback.error or OpenRouterResponseError(
+            "Missing error details for failed fallback OpenRouter attempt.",
+            error_code="INTERNAL_ERROR",
         )
-
-        combined_latency_ms = primary_outcome.latency_ms + fallback_outcome.latency_ms
-        if fallback_outcome.raw is not None:
-            if not defer_success_ledger:
-                self._record_ledger(
-                    run_id=run_id,
-                    role_id=role_id,
-                    role_version=role_version,
-                    model_id=fallback_model,
-                    tokens_in=fallback_outcome.raw.tokens_in,
-                    tokens_out=fallback_outcome.raw.tokens_out,
-                    cost_usd=fallback_outcome.raw.cost_usd,
-                    latency_ms=fallback_outcome.raw.latency_ms,
-                    status="SUCCEEDED",
-                    error_code=None,
-                )
-            return fallback_outcome.raw, alert_triggered, combined_latency_ms
-
-        if fallback_outcome.error is None:
-            raise OpenRouterError(
-                "Missing error details for failed fallback OpenRouter attempt.",
-                error_code="INTERNAL_ERROR",
-            )
-        self._record_ledger(
-            run_id=run_id,
-            role_id=role_id,
-            role_version=role_version,
-            model_id=fallback_model,
-            tokens_in=fallback_outcome.tokens_in,
-            tokens_out=fallback_outcome.tokens_out,
-            cost_usd=fallback_outcome.cost_usd,
-            latency_ms=fallback_outcome.latency_ms,
-            status="FAILED",
-            error_code=fallback_outcome.error.error_code,
-        )
+        self._settle_call(fallback_ticket, "FAILED", fallback_error.error_code)
         raise _AttemptFailure(
-            fallback_outcome.error,
-            model_id=fallback_model,
-            tokens_in=primary_outcome.tokens_in + fallback_outcome.tokens_in,
-            tokens_out=primary_outcome.tokens_out + fallback_outcome.tokens_out,
+            fallback_error,
+            model_id=fallback.model_id,
+            tokens_in=primary.tokens_in + fallback.tokens_in,
+            tokens_out=primary.tokens_out + fallback.tokens_out,
             cost_usd=float(
-                Decimal(str(primary_outcome.cost_usd))
-                + Decimal(str(fallback_outcome.cost_usd))
+                Decimal(str(primary.cost_usd)) + Decimal(str(fallback.cost_usd))
             ),
             total_latency_ms=combined_latency_ms,
             budget_alert_triggered=alert_triggered,
@@ -847,10 +1038,12 @@ class OpenRouterClient:
         else:
             resolved_timeout_s = self.gate_b_timeout_s
 
-        resolved_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
+        resolved_max_tokens = (
+            max_tokens if max_tokens is not None else self._resolve_max_tokens(stage)
+        )
 
         try:
-            raw, _, _ = await self._execute_with_fallback(
+            raw, _, _, ticket = await self._execute_with_fallback(
                 messages=messages,
                 model_selection=resolved_selection,
                 role_id=role_id,
@@ -859,8 +1052,8 @@ class OpenRouterClient:
                 timeout_s=resolved_timeout_s,
                 max_tokens=resolved_max_tokens,
                 run_id=run_id,
-                defer_success_ledger=False,
             )
+            self._settle_call(ticket, "SUCCEEDED")
             return raw
         except _AttemptFailure as failure:
             raise failure.cause from failure
@@ -878,6 +1071,7 @@ class OpenRouterClient:
         run_id: str | None,
         max_retries: int,
         parse_and_validate: Callable[[str], tuple[TModel | None, GateAResult]],
+        on_status: StatusCallback | None = None,
     ) -> AgentCallResult[TModel]:
         if max_retries < 0:
             raise OpenRouterConfigError(
@@ -888,6 +1082,7 @@ class OpenRouterClient:
         model_selection = resolve_model_selection(
             self.models_config, preset_name, stage, role_id
         )
+        resolved_max_tokens = self._resolve_max_tokens(stage)
         total_tokens_in = 0
         total_tokens_out = 0
         total_cost_dec = Decimal("0")
@@ -897,17 +1092,22 @@ class OpenRouterClient:
         total_attempts = max_retries + 1
 
         for attempt in range(1, total_attempts + 1):
+            await _emit_status(on_status, "RUNNING", attempt)
             try:
-                raw, attempt_alert, attempt_latency_ms = await self._execute_with_fallback(
+                (
+                    raw,
+                    attempt_alert,
+                    attempt_latency_ms,
+                    ticket,
+                ) = await self._execute_with_fallback(
                     messages=current_messages,
                     model_selection=model_selection,
                     role_id=role_id,
                     role_version=role_version,
                     temperature=temperature,
                     timeout_s=timeout_s,
-                    max_tokens=self.max_tokens,
+                    max_tokens=resolved_max_tokens,
                     run_id=run_id,
-                    defer_success_ledger=True,
                 )
             except BudgetExceededError:
                 raise
@@ -941,20 +1141,15 @@ class OpenRouterClient:
             total_cost_dec += Decimal(str(raw.cost_usd))
             total_latency_ms += attempt_latency_ms
 
-            parsed, gate_a_result = parse_and_validate(raw.content)
+            try:
+                await _emit_status(on_status, "VALIDATING", attempt)
+                parsed, gate_a_result = parse_and_validate(raw.content)
+            except BaseException as exc:
+                # The call is already billed, so its row must exist whatever happens here.
+                self._settle_interrupted_call(ticket, exc)
+                raise
             if gate_a_result.passed and parsed is not None:
-                self._record_ledger(
-                    run_id=run_id,
-                    role_id=role_id,
-                    role_version=role_version,
-                    model_id=raw.model_id,
-                    tokens_in=raw.tokens_in,
-                    tokens_out=raw.tokens_out,
-                    cost_usd=raw.cost_usd,
-                    latency_ms=raw.latency_ms,
-                    status="SUCCEEDED",
-                    error_code=None,
-                )
+                self._settle_call(ticket, "SUCCEEDED")
                 return AgentCallResult(
                     status="PASSED",
                     role_id=role_id,
@@ -994,35 +1189,14 @@ class OpenRouterClient:
                     total_attempts,
                     primary_error_code,
                 )
-                self._record_ledger(
-                    run_id=run_id,
-                    role_id=role_id,
-                    role_version=role_version,
-                    model_id=raw.model_id,
-                    tokens_in=raw.tokens_in,
-                    tokens_out=raw.tokens_out,
-                    cost_usd=raw.cost_usd,
-                    latency_ms=raw.latency_ms,
-                    status="RETRIED",
-                    error_code=primary_error_code,
-                )
+                self._settle_call(ticket, "RETRIED", primary_error_code)
                 current_messages = _build_gate_a_retry_messages(
                     base_messages, gate_a_result.violations
                 )
+                await _emit_status(on_status, "RETRYING", attempt)
                 continue
 
-            self._record_ledger(
-                run_id=run_id,
-                role_id=role_id,
-                role_version=role_version,
-                model_id=raw.model_id,
-                tokens_in=raw.tokens_in,
-                tokens_out=raw.tokens_out,
-                cost_usd=raw.cost_usd,
-                latency_ms=raw.latency_ms,
-                status="FAILED",
-                error_code=primary_error_code,
-            )
+            self._settle_call(ticket, "FAILED", primary_error_code)
             return AgentCallResult(
                 status="FAILED",
                 role_id=role_id,
@@ -1054,6 +1228,7 @@ class OpenRouterClient:
         preset_name: str = "economy",
         run_id: str | None = None,
         max_retries: int = 2,
+        on_status: StatusCallback | None = None,
     ) -> AgentCallResult[AdvocateBrief]:
         """Run one isolated Advocate call with Gate A validation and bounded retries."""
         base_messages = build_advocate_messages(charge_sheet, role)
@@ -1070,6 +1245,7 @@ class OpenRouterClient:
             parse_and_validate=lambda text: parse_and_validate_advocate(
                 text, charge_sheet, role
             ),
+            on_status=on_status,
         )
 
     async def call_judge(
@@ -1082,6 +1258,7 @@ class OpenRouterClient:
         brief_order: Sequence[str] | None = None,
         run_id: str | None = None,
         max_retries: int = 2,
+        on_status: StatusCallback | None = None,
     ) -> AgentCallResult[JudgeRuling]:
         """Run one isolated Judge call with Gate A validation and bounded retries."""
         base_messages = build_judge_messages(
@@ -1100,4 +1277,5 @@ class OpenRouterClient:
             parse_and_validate=lambda text: parse_and_validate_judge(
                 text, charge_sheet, role
             ),
+            on_status=on_status,
         )

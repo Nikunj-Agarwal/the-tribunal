@@ -1,5 +1,23 @@
 {
   "presets": {
+    "free": {
+      "label": "Free Tier",
+      "description": "Zero-cost OpenRouter :free models with dynamic openrouter/free rotation fallback (50 req/day without card).",
+      "advocate": {
+        "primary": "nvidia/nemotron-3.5-super-vl:free",
+        "fallback": "openrouter/free"
+      },
+      "judge": {
+        "primary": "z-ai/glm-5.3:free",
+        "fallback": "openrouter/free",
+        "reasoning_effort": "low"
+      },
+      "gate_b_auditor": {
+        "primary": "nvidia/nemotron-3.5-super-vl:free",
+        "fallback": "openrouter/free"
+      },
+      "role_overrides": {}
+    },
     "economy": {
       "label": "Economy",
       "description": "Fast, low-cost DeepSeek Flash across all Advocates, Judges, and Gate B Auditor.",

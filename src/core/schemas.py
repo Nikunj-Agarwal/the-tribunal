@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictBaseModel(BaseModel):
@@ -16,48 +23,54 @@ class StrictBaseModel(BaseModel):
 class AgreedFact(StrictBaseModel):
     """Single indexed agreed fact in a Charge Sheet (F1..Fn)."""
 
-    id: str = Field(min_length=2, pattern=r"^F\d+$")
-    text: str = Field(min_length=1)
+    id: str = Field(min_length=2, max_length=8, pattern=r"^F\d+$")
+    text: str = Field(min_length=1, max_length=1000)
 
 
 class OpenQuestion(StrictBaseModel):
     """Open question framed for Tribunal deliberation."""
 
-    topic: str = Field(min_length=1)
-    question: str = Field(min_length=1)
+    topic: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=1000)
+
+
+# Verdict labels are interpolated into the judges' system prompt, so they are restricted
+# to one short line that cannot carry quotes, braces, markup, or newlines.
+VerdictLabel = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9 _\-/]+$"),
+]
+RuleText = Annotated[str, StringConstraints(max_length=1000)]
 
 
 class ChargeSheet(StrictBaseModel):
-    """Input contract for a Tribunal Charge Sheet (SPEC.md Section 2)."""
+    """Size-bounded input contract for a Tribunal Charge Sheet (SPEC.md Section 2)."""
 
-    case_id: str = Field(min_length=1)
-    title: str = Field(min_length=1)
-    source_scope: str = Field(min_length=1)
-    defendant: str = Field(min_length=1)
-    deceased_or_subject: str = Field(min_length=1)
-    act: str = Field(min_length=1)
-    question: str = Field(min_length=1)
-    allowed_verdicts: list[str] = Field(
+    case_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=200)
+    source_scope: str = Field(min_length=1, max_length=500)
+    defendant: str = Field(min_length=1, max_length=200)
+    deceased_or_subject: str = Field(min_length=1, max_length=200)
+    act: str = Field(min_length=1, max_length=500)
+    question: str = Field(min_length=1, max_length=1000)
+    allowed_verdicts: list[VerdictLabel] = Field(
         default_factory=lambda: ["JUSTIFIED", "NOT JUSTIFIED"],
         min_length=2,
-        max_length=2,
+        max_length=10,
     )
-    type_of_judgment: str | None = None
-    agreed_facts: list[AgreedFact] = Field(min_length=2)
-    open_questions: list[OpenQuestion] = Field(default_factory=list)
-    note_to_judges: str | None = None
-    evidence_rules: list[str] = Field(default_factory=list)
-    disallowed_sources: list[str] = Field(default_factory=list)
+    type_of_judgment: str | None = Field(default=None, max_length=1000)
+    agreed_facts: list[AgreedFact] = Field(min_length=2, max_length=25)
+    open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=25)
+    note_to_judges: str | None = Field(default=None, max_length=2000)
+    evidence_rules: list[RuleText] = Field(default_factory=list, max_length=25)
+    disallowed_sources: list[RuleText] = Field(default_factory=list, max_length=25)
 
     @field_validator("allowed_verdicts")
     @classmethod
     def validate_allowed_verdicts(cls, verdicts: list[str]) -> list[str]:
-        cleaned = [v.strip() for v in verdicts]
-        if any(not v for v in cleaned):
-            raise ValueError("allowed_verdicts entries must be non-empty")
-        if len(set(cleaned)) != 2:
-            raise ValueError("allowed_verdicts must contain 2 distinct verdict labels")
-        return cleaned
+        if len(set(verdicts)) != len(verdicts):
+            raise ValueError("allowed_verdicts must contain distinct verdict labels")
+        return verdicts
 
     @field_validator("agreed_facts")
     @classmethod
@@ -125,6 +138,7 @@ class ModelSelection(StrictBaseModel):
 
     primary: str = Field(min_length=1)
     fallback: str = Field(min_length=1)
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
 
 
 class ModelPreset(StrictBaseModel):
