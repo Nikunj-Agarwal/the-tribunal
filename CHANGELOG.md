@@ -4,6 +4,45 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 06 — 2026-12-22 16:14 IST — Gate B Auditor, `diverse_panel`, and Benchmark Harness
+#### Added
+- `src/core/gate_b.py`: six semantic checks on each output that passed Gate A, with isolated prompts and a strict parser. Audits run after the judges and never change a verdict or run status.
+- Run status `RUNNING_GATE_B`, SSE event `gate_b_result`, and `<role_id>:gate_b` ledger rows, listed apart from agents in the Budget view.
+- Gate B states on every card: passed, flagged, failed, running, waiting, off, skipped, and not recorded.
+- `diverse_panel` preset: seven vendors, same-vendor fallbacks, and a DeepSeek auditor.
+- `src/scripts/run_benchmarks.py` (`order-bias`, `presets`), authored briefs in `assets/benchmarks/`, and `docs/BENCHMARK.md`.
+- `max_http_calls` on `OpenRouterClient`, which refuses further requests with `CALL_LIMIT_REACHED`.
+- 49 tests, `ADR-008`, and lessons 18–22.
+
+#### Changed
+- `Retry-After` waits now get up to 0.75s of jitter, added after the clamp (8.75s at most).
+- Paid Gate B audits reserve $0.005 instead of $0.02.
+- `reasoning_effort: "low"` for the auditor on `economy` and `frontier_judges`.
+- `tests/test_failure_modes.py`: runs that test the 7-agent core now set `gate_b_enabled: false`. No assertion was removed or loosened.
+- `SPEC.md`, `DESIGN_SPEC.md`, `docs/COORDINATION_DESIGN.md`: Gate B timing and checks, preset list, and the note that a reached cap pauses every preset, including `free`.
+- Backfilled Turn 5 SHAs `b58e19d` / `43c0126`.
+
+#### Fixed
+- A missing API key is reported as its own error code instead of `UNEXPECTED_ERROR`.
+
+#### Decay Audit fixes (20:41 IST)
+- A crash after the judges settled but before `RUNNING_GATE_B` now records the due audits as `INTERRUPTED`, also when a judge had failed.
+- Crash recovery in Stage 1 keeps `BUDGET_EXCEEDED` instead of overwriting it with `FAILED_STAGE_1`.
+- `run_benchmarks presets` reports a budget stop, exits 1, and counts only agents whose requests were sent.
+- A budget-blocked audit shows 0 attempts instead of 1.
+- The auditor prompt's example mixes `true` and `false`, so it does not lean toward passing.
+- Corrected claims in the UI, code comments, and docs: when audits can use up a judge's budget, which presets share the auditor's model, and how firm the cost caps are. `SPEC.md` now says failed audits are permanent.
+- `SPEC.md`, `DESIGN_SPEC.md`, `docs/COORDINATION_DESIGN.md`, and `docs/LESSONS_LEARNED.md`: wording synced with the code and UI.
+- Ten deferred items are listed under Turn 7 in `docs/ROADMAP.md`.
+
+#### Verified
+- 218 offline tests, 0 warnings; 29 deliberate breakages caught before the audit; all 6 new or extended audit tests fail on the pre-audit source; browser pass under a strict CSP with no violations.
+- One live `free` order-bias run, **partial**: 12 calls, 9 HTTP 429s, 2 timeouts, 1 verdict, $0.
+
+#### Known limits
+- Order bias and all paid presets are not measured. Gate B has not been run against a live model.
+- A run with Gate B on needs at least 14 calls, about 3 runs a day on a 50-request free quota.
+
 ### Turn 05 — 2026-12-22 15:36 IST — Single-Origin Frontend UI
 #### Added
 - `src/static/index.html`, `styles.css`, `app.js`, `favicon.svg`: the full Tribunal UI, with no build step and no external assets.

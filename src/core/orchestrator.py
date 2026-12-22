@@ -14,11 +14,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, AssetBundle, compute_canonical_sha256
 from src.core.context_builder import build_advocate_isolation_proof, build_judge_isolation_proof
+from src.core.gate_b import GateBResult, gate_b_failure, gate_b_ledger_role_id
 from src.core.logging import get_logger, redact_secrets
 from src.core.openrouter import (
     AgentCallResult,
     BudgetExceededError,
     OpenRouterClient,
+    OpenRouterConfigError,
+    OpenRouterError,
     resolve_model_selection,
 )
 from src.core.schemas import AdvocateBrief, ChargeSheet, JudgeRuling
@@ -29,6 +32,7 @@ from src.db.repository import (
     get_or_create_case,
     get_run,
     list_agent_outputs,
+    set_gate_b_result,
     update_run_status,
     upsert_agent_output,
 )
@@ -97,7 +101,27 @@ def _public_error(exc: Exception) -> tuple[str, str]:
     """
     if isinstance(exc, SQLAlchemyError):
         return "PERSISTENCE_ERROR", DB_ERROR_MESSAGE
+    if isinstance(exc, OpenRouterError):
+        return exc.error_code, redact_secrets(str(exc))
     return "UNEXPECTED_ERROR", redact_secrets(f"{type(exc).__name__}: {exc}")
+
+
+def _stage_2_outcome(judges: Mapping[str, tuple[str, str | None]]) -> tuple[str, str | None]:
+    """Return the terminal run status and message earned by ``role -> (status, error_code)``."""
+    failed = [
+        judge_id for judge_id in JUDGE_ORDER if judges.get(judge_id, ("", None))[0] != "PASSED"
+    ]
+    if not failed:
+        return "COMPLETED", None
+    if any(judges.get(judge_id, ("", None))[1] == "BUDGET_EXCEEDED" for judge_id in failed):
+        return (
+            "BUDGET_EXCEEDED",
+            f"Stage 2 halted due to budget cap exceeded (judges: {', '.join(failed)}).",
+        )
+    return (
+        "PARTIAL_FAILURE",
+        f"Stage 2 partial failure (judges without a passed ruling: {', '.join(failed)}).",
+    )
 
 
 class RunEventBus:
@@ -416,9 +440,12 @@ class TribunalOrchestrator:
         """Move a non-terminal run and its unfinished agents to a loud terminal state.
 
         While Stage 1 is incomplete the judges were never started, so they stay QUEUED
-        behind the barrier. Never raises: callers are already handling a failure.
+        behind the barrier. Audits that were due once every judge settled are recorded as
+        failed, and the run keeps the status its agents earned. Never raises: callers are
+        already handling a failure.
         """
         agent_events: list[dict[str, Any]] = []
+        audit_events: list[dict[str, Any]] = []
         try:
             with session_scope(self._session_factory) as session:
                 run = get_run(session, run_id)
@@ -434,15 +461,34 @@ class TribunalOrchestrator:
                     if row is None or row.status not in UNFINISHED_AGENT_STATUSES:
                         continue
                     agent_events.append(self._mark_row_failed(row, error_code, error_message))
-                all_passed = all(
-                    role_id in by_role and by_role[role_id].status == "PASSED"
-                    for role_id in ALL_ROLE_IDS
+                stage1_hit_budget = any(
+                    by_role[role_id].error_code == "BUDGET_EXCEEDED"
+                    for role_id in ADVOCATE_ORDER
+                    if role_id in by_role
                 )
-                run_error: str | None = None if all_passed else error_message
-                if all_passed:
-                    terminal_status = "COMPLETED"
-                else:
-                    terminal_status = "PARTIAL_FAILURE" if stage1_complete else "FAILED_STAGE_1"
+                terminal_status = "BUDGET_EXCEEDED" if stage1_hit_budget else "FAILED_STAGE_1"
+                run_error: str | None = error_message
+                if stage1_complete:
+                    terminal_status, earned_error = _stage_2_outcome(
+                        {
+                            role_id: (by_role[role_id].status, by_role[role_id].error_code)
+                            for role_id in JUDGE_ORDER
+                            if role_id in by_role
+                        }
+                    )
+                    if not agent_events:
+                        run_error = earned_error
+                    # No agent was cut off, so every judge had settled and audits were due.
+                    if run.gate_b_enabled and not agent_events:
+                        failure = gate_b_failure(
+                            self._auditor_model(run.preset_name), error_code, error_message
+                        ).model_dump(mode="json")
+                        for row in by_role.values():
+                            if row.status == "PASSED" and row.gate_b_result_json is None:
+                                row.gate_b_result_json = failure
+                                audit_events.append(
+                                    self._build_gate_b_event(run_id, row.role_id, failure)
+                                )
                 update_run_status(session, run_id, terminal_status, error_message=run_error)
         except Exception:
             logger.exception("Could not finalize run_id=%s; startup recovery will.", run_id)
@@ -450,6 +496,8 @@ class TribunalOrchestrator:
 
         for payload in agent_events:
             self._event_bus.publish(run_id, "agent_status", payload)
+        for payload in audit_events:
+            self._event_bus.publish(run_id, "gate_b_result", payload)
         self._emit_run_event(run_id, "run_terminal", terminal_status, run_error)
 
     def _load_run_context(self, run_id: str) -> _RunContext:
@@ -761,32 +809,117 @@ class TribunalOrchestrator:
         )
 
         judge_rows = self._snapshot_stage_rows(ctx.run_id, JUDGE_ORDER)
-        failed_judges = [
-            judge_id
-            for judge_id in JUDGE_ORDER
-            if judge_id not in judge_rows or judge_rows[judge_id].status != "PASSED"
-        ]
-        if not failed_judges:
-            self._set_run_status(ctx.run_id, "COMPLETED", error_message=None, terminal=True)
-            return
-
-        any_budget_exceeded = any(
-            judge_id in judge_rows and judge_rows[judge_id].error_code == "BUDGET_EXCEEDED"
-            for judge_id in failed_judges
+        # Decided before the audits start, so no audit can change it.
+        terminal_status, err_msg = _stage_2_outcome(
+            {judge_id: (row.status, row.error_code) for judge_id, row in judge_rows.items()}
         )
-        if any_budget_exceeded:
-            terminal_status = "BUDGET_EXCEEDED"
-            err_msg = (
-                "Stage 2 halted due to budget cap exceeded "
-                f"(judges: {', '.join(failed_judges)})."
-            )
-        else:
-            terminal_status = "PARTIAL_FAILURE"
-            err_msg = (
-                "Stage 2 partial failure "
-                f"(judges without a passed ruling: {', '.join(failed_judges)})."
-            )
+        await self._run_gate_b(ctx)
         self._set_run_status(ctx.run_id, terminal_status, error_message=err_msg, terminal=True)
+
+    async def _run_gate_b(self, ctx: _RunContext) -> None:
+        """Audit every PASSED output that has no audit yet, all at once.
+
+        Runs only after the judges have settled, so audits never compete with judges in the
+        same Stage 2 pass. Audit spend still counts toward the run cap that a later judge
+        retry shares, and toward the daily and lifetime caps that concurrent runs share.
+        """
+        if not ctx.gate_b_enabled:
+            return
+        with session_scope(self._session_factory) as session:
+            targets = {
+                row.role_id: dict(row.parsed_output_json)
+                for row in list_agent_outputs(session, ctx.run_id)
+                if row.status == "PASSED"
+                and row.parsed_output_json is not None
+                and row.gate_b_result_json is None
+            }
+        if not targets:
+            return
+        self._set_run_status(ctx.run_id, "RUNNING_GATE_B", error_message=None, terminal=False)
+        outcomes = await asyncio.gather(
+            *(self._audit_output(ctx, role_id, payload) for role_id, payload in targets.items()),
+            return_exceptions=True,
+        )
+        for role_id, outcome in zip(targets, outcomes, strict=True):
+            if isinstance(outcome, Exception):
+                logger.error(
+                    "Could not save the Gate B result for role_id=%s run_id=%s.",
+                    role_id,
+                    ctx.run_id,
+                    exc_info=outcome,
+                )
+                self._persist_gate_b_result(
+                    ctx.run_id,
+                    role_id,
+                    gate_b_failure(
+                        self._auditor_model(ctx.preset_name), *_public_error(outcome)
+                    ),
+                )
+            elif isinstance(outcome, BaseException):
+                raise outcome
+
+    async def _audit_output(
+        self, ctx: _RunContext, role_id: str, payload: dict[str, Any]
+    ) -> None:
+        """Audit one output. The client receives that output and its own role, nothing else."""
+        try:
+            if role_id in ADVOCATE_ORDER:
+                result = await self._openrouter_client.audit_advocate(
+                    ctx.charge_sheet,
+                    self._asset_bundle.advocates[role_id].data,
+                    AdvocateBrief.model_validate(payload),
+                    preset_name=ctx.preset_name,
+                    run_id=ctx.run_id,
+                )
+            else:
+                result = await self._openrouter_client.audit_judge(
+                    ctx.charge_sheet,
+                    self._asset_bundle.judges[role_id].data,
+                    JudgeRuling.model_validate(payload),
+                    preset_name=ctx.preset_name,
+                    run_id=ctx.run_id,
+                )
+        except Exception as exc:
+            logger.exception(
+                "Unexpected Gate B error for role_id=%s run_id=%s.", role_id, ctx.run_id
+            )
+            result = gate_b_failure(self._auditor_model(ctx.preset_name), *_public_error(exc))
+        self._persist_gate_b_result(ctx.run_id, role_id, result)
+
+    def _persist_gate_b_result(self, run_id: str, role_id: str, result: GateBResult) -> None:
+        result_json = sanitize_text_for_db(result.model_dump(mode="json"))
+        with session_scope(self._session_factory) as session:
+            saved = set_gate_b_result(
+                session, run_id=run_id, role_id=role_id, result_json=result_json
+            )
+        if not saved:
+            logger.error(
+                "Dropped a Gate B result: role_id=%s run_id=%s is no longer PASSED.",
+                role_id,
+                run_id,
+            )
+            return
+        self._event_bus.publish(
+            run_id, "gate_b_result", self._build_gate_b_event(run_id, role_id, result_json)
+        )
+
+    @staticmethod
+    def _build_gate_b_event(
+        run_id: str, role_id: str, result_json: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {"run_id": run_id, "role_id": role_id, "gate_b_result": result_json}
+
+    def _auditor_model(self, preset_name: str) -> str:
+        """Name the configured auditor for a failure record, without raising."""
+        try:
+            return resolve_model_selection(
+                self._asset_bundle.models_config.data,
+                preset_name,
+                "gate_b_auditor",
+                gate_b_ledger_role_id(""),
+            ).primary
+        except OpenRouterConfigError:
+            return "unresolved"
 
     def _make_status_callback(
         self,

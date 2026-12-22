@@ -1,0 +1,116 @@
+{
+  "fixture_id": "trb-js-001_briefs",
+  "version": "v1.0",
+  "case_id": "TRB-JS-001",
+  "provenance": "Authored test input. Written by Claude for Turn 6 so that every order-bias trial reads identical briefs. These briefs were not produced by a Tribunal run and are not a measurement of any model.",
+  "briefs": {
+    "jon_snow": {
+      "position": "I was justified, because I had seen a surrendered city burned, had asked for mercy and been refused, and saw no one else who could stop the next one.",
+      "arguments": [
+        {
+          "claim": "The danger was not a rumour: the bells had rung to signal surrender, and she kept attacking the city with Drogon and killed huge numbers of ordinary people.",
+          "fact_ids": ["F2", "F3"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "She told her army she would free other lands in the same way, so I believed more cities were likely to suffer what King's Landing suffered.",
+          "fact_ids": ["F4"],
+          "contains_prediction": true,
+          "guess_label": "Prediction from her speech (F4) and her conduct (F2); I could not be certain."
+        },
+        {
+          "claim": "I asked her to show mercy before I acted, and as I understood her answer she refused, while the dragon and both armies still answered to her.",
+          "fact_ids": ["F1", "F5"],
+          "contains_prediction": false,
+          "guess_label": null
+        }
+      ],
+      "strongest_point_against": "She was unarmed, she trusted me, and she was not attacking anyone when I stabbed her; I gave her no trial and no warning.",
+      "rebuttal_to_strongest_point": "All of that is true, and I carry it. But a warning would have been given to someone who commanded a dragon and two armies, and I judged that the people she meant to reach next would have paid for my clean hands.",
+      "doubt": "I never tried to oppose her in public or to have her restrained, so I cannot say for certain that it would have failed.",
+      "closing": "I loved her and I had sworn to serve her. I used that trust to get close, and I broke my oath. Tyrion's words weighed on me, and I tried no public process. What I did may also have thrown the realm into turmoil. I do not call it clean. But I walked through a city that had already surrendered, and I heard her promise the same to others. I asked for mercy and was refused. I could not prove what she would do next. I could only weigh what I had seen against what I feared, and I chose the people who had no voice in that room. Judge whether that was enough."
+    },
+    "tyrion_lannister": {
+      "position": "Jon acted reasonably, because every ordinary restraint on Daenerys had already failed and the power to repeat King's Landing was still entirely in her hands.",
+      "arguments": [
+        {
+          "claim": "The destruction continued after the defenses had collapsed and the bells had signalled surrender, so it cannot be explained as the price of winning a battle.",
+          "fact_ids": ["F2"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "She commanded Drogon, the Unsullied and the Dothraki, and she announced that other lands would be freed in the same way, so further killing was likely, though not proven.",
+          "fact_ids": ["F1", "F4"],
+          "contains_prediction": true,
+          "guess_label": "Prediction from stated plans (F4) and available force (F1); a prediction is not proof."
+        },
+        {
+          "claim": "Persuasion had been tried: Jon asked her to spare a prisoner and show mercy to opponents, and he understood her to refuse.",
+          "fact_ids": ["F5"],
+          "contains_prediction": false,
+          "guess_label": null
+        }
+      ],
+      "strongest_point_against": "If one frightened man may kill a ruler because of what she might do, then no ruler and no peace is ever safe, and the counsel that moved him came from me, a man with every reason to want her gone.",
+      "rebuttal_to_strongest_point": "That rule would be monstrous if it rested on fear alone. Here it rested on a massacre already committed, a public promise to continue, and a refusal of mercy, with no court or council left that could have bound her.",
+      "doubt": "No one can know whether she would have paused, listened, or been restrained had anyone been given more time.",
+      "closing": "Weigh my words with suspicion. I helped raise her to power, I betrayed Varys to protect her, and I misjudged her again and again. I badly need this to have been right, which is exactly why you should test it. A good result would not make the method right, and I cannot tell you for certain what would have followed. I can only tell you what was visible that day: a surrendered city in ashes, an army cheering the promise of more, and a queen no one could refuse and live. Jon had no good choice left. Ask whether a reasonable person, seeing what he saw, could have trusted to patience."
+    },
+    "daenerys_targaryen": {
+      "position": "Jon was not justified, because he carried out a private execution that no one had authorized, on the strength of a guess about what I would do next.",
+      "arguments": [
+        {
+          "claim": "I was alone with him and was not attacking him when he stabbed me, so he was not stopping an act already under way.",
+          "fact_ids": ["F6"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "I had no trial and no warning, and he reached me only through a sworn loyalty and a love that he turned into a weapon.",
+          "fact_ids": ["F6", "F7"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "A speech about future wars is not an order to burn a named city, so he treated a possible future as if it were certain.",
+          "fact_ids": ["F4"],
+          "contains_prediction": true,
+          "guess_label": "What I would have done next is unknown; the speech (F4) allows more than one future."
+        }
+      ],
+      "strongest_point_against": "I had just destroyed a city that had surrendered and killed huge numbers of ordinary people, and my own speech announced that I would go on to other lands in the same way.",
+      "rebuttal_to_strongest_point": "Those deaths call for judgment, and I do not deny them. Judgment means an accusation, an answer, and more than one mind deciding. He skipped all three, and one man's certainty is the very thing he says he feared in me.",
+      "doubt": "If I had already given orders for another attack, the case that he had to act at once would be much stronger.",
+      "closing": "King's Landing was destroyed after it surrendered, and ordinary people died there. People who disagreed with me had good reason to be afraid, and my power made it dangerous to oppose me openly. Nothing I did before, not the slaves I freed nor the war against the dead, cancels that. But ask what Jon actually did about it. He did not accuse me, gather others, withdraw his support, or try to hold me. He came as someone I trusted and decided alone. If fear of the future is enough to kill in secret, then anyone with a knife may call himself a judge. Hold me to account for what I did. Do not call this accountability."
+    },
+    "grey_worm": {
+      "position": "Jon Snow was not justified, because a sworn follower may not secretly kill his ruler when she is no immediate threat and he has only a fear to show for it.",
+      "arguments": [
+        {
+          "claim": "He swore loyalty to her and then used the access that loyalty gave him to kill her while they were alone.",
+          "fact_ids": ["F6", "F7"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "She was not attacking him and she received no warning, so nothing in that room forced him to act at that moment.",
+          "fact_ids": ["F6"],
+          "contains_prediction": false,
+          "guess_label": null
+        },
+        {
+          "claim": "He had a claim to the throne that competed with hers, so even if he did not want it, he was the wrong man to decide this alone.",
+          "fact_ids": ["F7"],
+          "contains_prediction": false,
+          "guess_label": null
+        }
+      ],
+      "strongest_point_against": "She had ordered or allowed terrible killing after a surrender, I carried out part of it, and almost no neutral institution was left that could have judged her.",
+      "rebuttal_to_strongest_point": "Punishing what was done at King's Landing and stopping an attack about to happen are two different things. The first needed a judgment, and he sought none. The second needed proof, and he had only a guess.",
+      "doubt": "If restraining her was truly impossible with Drogon and the armies near, then waiting would have carried a real cost that I cannot measure.",
+      "closing": "I am not a neutral witness. She freed me, I followed her, and I grieve. I executed soldiers who had surrendered, and I do not ask you to excuse that. Obeying orders is not a full excuse. She was responsible for what happened in that city. But the question is what Jon Snow did. He made an oath and broke it in secret. He asked no council. He gave no warning. He showed no proof that an attack was coming that hour. Few institutions were left, but he did not even look for other voices. Fear is not proof. If every soldier may kill the one he serves because of what he fears, there is no discipline and no justice."
+    }
+  }
+}

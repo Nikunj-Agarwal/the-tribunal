@@ -17,6 +17,7 @@ import pytest
 from src.api import create_app
 from src.api.routes import JUDGEABLE_RUN_STATUSES, STATIC_DIR
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER
+from src.core.gate_b import GATE_B_CHECK_IDS, GATE_B_LEDGER_SUFFIX
 from src.core.orchestrator import ACTIVE_AGENT_STATUSES, TERMINAL_RUN_STATUSES
 from src.core.schemas import JudgeRuling
 
@@ -196,6 +197,38 @@ def test_script_constants_match_the_backend() -> None:
     assert set(_js_string_list("TERMINAL_RUN_STATUSES")) == TERMINAL_RUN_STATUSES
     assert set(_js_string_list("JUDGEABLE_RUN_STATUSES")) == JUDGEABLE_RUN_STATUSES
     assert set(_js_string_list("ACTIVE_AGENT_STATUSES")) == ACTIVE_AGENT_STATUSES
+    assert f'const GATE_B_LEDGER_SUFFIX = "{GATE_B_LEDGER_SUFFIX}";' in _read_asset("app.js")
+
+
+def test_script_subscribes_to_every_event_and_labels_every_status_the_server_sends() -> None:
+    server = (STATIC_DIR.parent / "core" / "orchestrator.py").read_text(encoding="utf-8")
+    script = _read_asset("app.js")
+    published = set(re.findall(r'"(run_status|agent_status|gate_b_result|run_terminal)"', server))
+    assert set(_js_string_list("RUN_STREAM_EVENTS")) == published
+    for status in {*re.findall(r'"(RUNNING_[A-Z0-9_]+)"', server), *TERMINAL_RUN_STATUSES}:
+        assert re.search(rf"^  {status}: \"", script, re.M), f"{status} has no label."
+
+
+def test_gate_b_control_states_its_cost_and_every_state_has_a_rendering(
+    page: _PageParser,
+) -> None:
+    html = " ".join(_read_asset("index.html").split())
+    assert "does not run yet" not in html
+    assert "adds up to 7 model calls" in html
+    assert "never changes a verdict" in html
+    # The auditor shares a model with agents on every preset but diverse_panel.
+    assert "a separate call (on most presets it uses the same model as some or all agents)" in html
+    toggle = next(attrs for tag, attrs in page.tags if attrs.get("id") == "gate-b-toggle")
+    assert toggle["aria-describedby"] == "gate-b-help"
+
+    script = _read_asset("app.js")
+    states = script[script.index("function gateBState") : script.index("function gateBSection")]
+    named = set(re.findall(r'"(\w+)"(?=;| :)', states))
+    assert {"off", "skipped", "failed", "passed", "flagged", "running", "waiting"} <= named
+    # Rendered on passed judge and advocate cards, and on failed cards.
+    assert script.count("gateBSection(session, card)") == 4
+    for check_id in GATE_B_CHECK_IDS:
+        assert re.search(rf"^  {check_id}: \"", script, re.M), f"{check_id} has no label."
 
 
 def test_judge_columns_follow_ruling_field_order_with_analysis_before_verdict() -> None:

@@ -72,7 +72,7 @@ def test_models_config_presets_and_budget() -> None:
     cfg = ModelsConfig.model_validate(
         json.loads((REPO_ROOT / "config" / "models.json").read_text(encoding="utf-8"))
     )
-    assert set(cfg.presets.keys()) == {"free", "economy", "frontier_judges"}
+    assert set(cfg.presets.keys()) == {"free", "economy", "frontier_judges", "diverse_panel"}
     free_preset = cfg.presets["free"]
     for selection in (free_preset.advocate, free_preset.judge, free_preset.gate_b_auditor):
         assert selection.primary == "z-ai/glm-5.3:free"
@@ -81,6 +81,7 @@ def test_models_config_presets_and_budget() -> None:
     for paid_preset in (cfg.presets["economy"], cfg.presets["frontier_judges"]):
         assert paid_preset.advocate.reasoning_effort is None
         assert paid_preset.judge.reasoning_effort is None
+        assert paid_preset.gate_b_auditor.reasoning_effort == "low"
     assert cfg.budget.max_run_cost_usd == 0.15
     assert cfg.budget.daily_system_cap_usd == 1.00
     assert cfg.budget.lifetime_system_cap_usd == 4.00

@@ -45,6 +45,7 @@ from src.db import (
     get_or_create_case,
     get_run,
     init_db,
+    list_agent_outputs,
     list_ledger_entries,
     list_runs,
     record_ledger_entry,
@@ -359,9 +360,24 @@ def _canonical_case_json(assets: AssetBundle) -> dict[str, Any]:
     return assets.canonical_case.data.model_dump(mode="json")
 
 
+def _core_run_body(assets: AssetBundle, **fields: Any) -> dict[str, Any]:
+    """Request body for the 7-agent core. Gate B is covered in test_gate_b_and_benchmarks.py."""
+    return {
+        "charge_sheet": _canonical_case_json(assets),
+        "preset_name": "free",
+        "gate_b_enabled": False,
+        **fields,
+    }
+
+
 async def _start_run(http_client: httpx.AsyncClient, assets: AssetBundle, **fields: Any) -> str:
     resp = await http_client.post(
-        "/api/runs", json={"charge_sheet": _canonical_case_json(assets), **fields}
+        "/api/runs",
+        json={
+            "charge_sheet": _canonical_case_json(assets),
+            "gate_b_enabled": False,
+            **fields,
+        },
     )
     assert resp.status_code == 202, resp.text
     return str(resp.json()["run_id"])
@@ -388,7 +404,9 @@ def _seed_run(
     """Persist a run in an exact state, as a crashed process would have left it."""
     with session_scope(memory_db) as session:
         case = get_or_create_case(session, assets.canonical_case.data)
-        run = create_run(session, case.id, preset_name="free", status=run_status)
+        run = create_run(
+            session, case.id, preset_name="free", gate_b_enabled=False, status=run_status
+        )
         for role_id in (*ADVOCATE_ORDER, *JUDGE_ORDER):
             is_judge = role_id in JUDGE_ORDER
             status = agent_statuses.get(role_id, "QUEUED")
@@ -480,7 +498,7 @@ async def test_full_seven_agent_happy_path_free_preset(
             "/api/runs",
             json={
                 "charge_sheet": _canonical_case_json(assets),
-                "gate_b_enabled": True,
+                "gate_b_enabled": False,
                 "simulate_failure_role": None,
             },
         )
@@ -611,7 +629,7 @@ async def test_free_preset_fallback_records_actual_returned_model(
     ) as (app, http_client):
         create_resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
         assert create_resp.status_code == 202
         run_id = create_resp.json()["run_id"]
@@ -664,7 +682,7 @@ async def test_stage1_failure_blocks_stage2_and_targeted_retries_recover(
     ) as (app, http_client):
         create_resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
         assert create_resp.status_code == 202
         run_id = create_resp.json()["run_id"]
@@ -758,6 +776,7 @@ async def test_simulate_failure_judge_b_partial_failure_and_retry_recovery(
             json={
                 "charge_sheet": _canonical_case_json(assets),
                 "preset_name": "free",
+                "gate_b_enabled": False,
                 "simulate_failure_role": "judge_b_mill",
             },
         )
@@ -827,6 +846,7 @@ async def test_stage1_retry_preserves_simulate_failure_role_for_stage2(
             json={
                 "charge_sheet": _canonical_case_json(assets),
                 "preset_name": "free",
+                "gate_b_enabled": False,
                 "simulate_failure_role": "judge_b_mill",
             },
         )
@@ -897,7 +917,7 @@ async def test_pre_run_daily_budget_cap_returns_402_with_zero_phantom_rows(
     ) as (_, http_client):
         resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
 
     assert resp.status_code == 402
@@ -1027,6 +1047,7 @@ async def test_hostile_input_escaped_in_prompts_and_safe_in_sqlite(
             json={
                 "charge_sheet": hostile_case.model_dump(mode="json"),
                 "preset_name": "free",
+                "gate_b_enabled": False,
             },
         )
         assert create_resp.status_code == 202
@@ -1139,7 +1160,7 @@ async def test_sse_stream_in_flight_terminal_and_not_found(
 
         create_resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
         assert create_resp.status_code == 202
         run_id = create_resp.json()["run_id"]
@@ -1304,7 +1325,7 @@ async def test_human_judgment_validation_and_persistence_with_custom_verdicts(
 
         create_resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": custom_case.model_dump(mode="json"), "preset_name": "free"},
+            json=_core_run_body(assets, charge_sheet=custom_case.model_dump(mode="json")),
         )
         assert create_resp.status_code == 202
         run_id = create_resp.json()["run_id"]
@@ -1391,7 +1412,7 @@ async def test_ip_rate_limiting_window_reset_and_proxy_header_trust(
             resp = await http_client.post(
                 "/api/runs",
                 headers={"X-Forwarded-For": f"203.0.113.{idx + 1}"},
-                json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+                json=_core_run_body(assets),
             )
             assert resp.status_code == 202
             created_ids.append(resp.json()["run_id"])
@@ -1399,7 +1420,7 @@ async def test_ip_rate_limiting_window_reset_and_proxy_header_trust(
         blocked = await http_client.post(
             "/api/runs",
             headers={"X-Forwarded-For": "198.51.100.99"},
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
         assert blocked.status_code == 429
         retry_after = int(blocked.headers["Retry-After"])
@@ -1409,7 +1430,7 @@ async def test_ip_rate_limiting_window_reset_and_proxy_header_trust(
         clock_untrusted.advance(3601.0)
         reset_resp = await http_client.post(
             "/api/runs",
-            json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+            json=_core_run_body(assets),
         )
         assert reset_resp.status_code == 202
         created_ids.append(reset_resp.json()["run_id"])
@@ -1576,6 +1597,7 @@ async def test_basic_routes_ordering_and_input_validation_errors(
             json={
                 "charge_sheet": _canonical_case_json(assets),
                 "preset_name": "free",
+                "gate_b_enabled": False,
                 "simulate_failure_role": "not_a_real_role",
             },
         )
@@ -1586,7 +1608,7 @@ async def test_basic_routes_ordering_and_input_validation_errors(
         r1 = (
             await http_client.post(
                 "/api/runs",
-                json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+                json=_core_run_body(assets),
             )
         ).json()["run_id"]
         await _wait_for_run(app, r1)
@@ -1594,7 +1616,7 @@ async def test_basic_routes_ordering_and_input_validation_errors(
         r2 = (
             await http_client.post(
                 "/api/runs",
-                json={"charge_sheet": _canonical_case_json(assets), "preset_name": "free"},
+                json=_core_run_body(assets),
             )
         ).json()["run_id"]
         await _wait_for_run(app, r2)
@@ -1752,6 +1774,34 @@ async def test_startup_recovers_runs_left_by_a_hard_crash(
     failed = {r for r, card in _cards(detail).items() if card["status"] == "FAILED"}
     assert failed == expected_failed
     assert all(_cards(detail)[r]["error_code"] == "INTERRUPTED" for r in failed)
+
+
+async def test_stage_1_crash_keeps_a_budget_exceeded_outcome(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    run_id = _seed_run(
+        memory_db,
+        assets,
+        run_status="RUNNING_STAGE_1",
+        agent_statuses={"jon_snow": "FAILED", "tyrion_lannister": "RUNNING"},
+    )
+    with session_scope(memory_db) as session:
+        for row in list_agent_outputs(session, run_id):
+            if row.role_id == "jon_snow":
+                row.error_code = "BUDGET_EXCEEDED"
+
+    transport, recorded, _ = _make_role_transport(_default_valid_responder(assets))
+    async with _app_session(
+        assets=assets, transport=transport, memory_db=memory_db
+    ) as (_, http_client):
+        detail = (await http_client.get(f"/api/runs/{run_id}")).json()
+    assert recorded == []
+    assert detail["status"] == "BUDGET_EXCEEDED"
+    cards = _cards(detail)
+    assert cards["jon_snow"]["error_code"] == "BUDGET_EXCEEDED"
+    assert cards["tyrion_lannister"]["error_code"] == "INTERRUPTED"
+    assert cards["judge_a_kant"]["status"] == "QUEUED"
 
 
 async def test_stream_of_orphaned_run_closes_after_snapshot(

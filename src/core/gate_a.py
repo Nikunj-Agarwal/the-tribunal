@@ -423,7 +423,7 @@ def _strip_json_fences(raw_text: str) -> str:
     return stripped.strip()
 
 
-def _parse_model_json(
+def parse_model_json(
     raw_text: str,
     model_cls: type[TModel],
 ) -> tuple[TModel | None, list[GateAViolation]]:
@@ -482,7 +482,7 @@ def parse_and_validate_advocate(
     role: AdvocateRole,
 ) -> tuple[AdvocateBrief | None, GateAResult]:
     """Safely parse raw model text into AdvocateBrief and run Gate A validation."""
-    parsed, parse_violations = _parse_model_json(raw_text, AdvocateBrief)
+    parsed, parse_violations = parse_model_json(raw_text, AdvocateBrief)
     if parsed is None:
         return None, GateAResult(
             passed=False,
@@ -504,7 +504,7 @@ def parse_and_validate_judge(
     role: JudgeRole,
 ) -> tuple[JudgeRuling | None, GateAResult]:
     """Safely parse raw model text into JudgeRuling and run Gate A validation."""
-    parsed, parse_violations = _parse_model_json(raw_text, JudgeRuling)
+    parsed, parse_violations = parse_model_json(raw_text, JudgeRuling)
     if parsed is None:
         return None, GateAResult(
             passed=False,

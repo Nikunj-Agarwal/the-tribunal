@@ -200,6 +200,33 @@ def upsert_agent_output(
     return existing
 
 
+def set_gate_b_result(
+    session: Session,
+    *,
+    run_id: str,
+    role_id: str,
+    result_json: dict[str, Any],
+) -> bool:
+    """Attach an audit to a PASSED output, touching nothing else on the row.
+
+    Returns False when the output is missing or no longer PASSED. ``upsert_agent_output``
+    overwrites every field, so it must not be used for audits.
+    """
+    record = session.scalar(
+        select(AgentOutputRecord).where(
+            AgentOutputRecord.run_id == run_id,
+            AgentOutputRecord.role_id == role_id,
+            AgentOutputRecord.status == "PASSED",
+        )
+    )
+    if record is None:
+        return False
+    record.gate_b_result_json = result_json
+    record.updated_at = _utcnow()
+    session.flush()
+    return True
+
+
 def list_agent_outputs(session: Session, run_id: str) -> list[AgentOutputRecord]:
     """List all AgentOutputRecords for a given run in insertion order."""
     stmt = (

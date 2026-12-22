@@ -54,19 +54,20 @@ All automated checks run offline with zero live API calls.
 | Check | Windows PowerShell | macOS / Linux |
 | --- | --- | --- |
 | Validate canonical case & role assets | `.venv\Scripts\python.exe -m src.scripts.validate_assets` | `.venv/bin/python -m src.scripts.validate_assets` |
-| Run offline test suite (169 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
+| Run offline test suite (218 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
 | Run type checker (`mypy --strict`) | `.venv\Scripts\python.exe -m mypy --strict src` | `.venv/bin/python -m mypy --strict src` |
 | Run linter (`ruff`) | `.venv\Scripts\python.exe -m ruff check src tests` | `.venv/bin/python -m ruff check src tests` |
 | Run staged secret & hygiene gate | `.venv\Scripts\python.exe -m src.scripts.pre_commit_check` | `.venv/bin/python -m src.scripts.pre_commit_check` |
 | Manual 1-call OpenRouter smoke check *(requires `.env` key)* | `.venv\Scripts\python.exe -m src.scripts.smoke_openrouter` | `.venv/bin/python -m src.scripts.smoke_openrouter` |
+| Benchmark harness dry run *(mocked, no key)* | `.venv\Scripts\python.exe -m src.scripts.run_benchmarks order-bias --dry-run` | `.venv/bin/python -m src.scripts.run_benchmarks order-bias --dry-run` |
 
 > Run `pre_commit_check` **after** `git add` so it scans staged Git index blobs for `.env` files (excluding `.env.example`) and `sk-or-v1-...` key patterns in non-test text files, then executes `ruff`, `mypy --strict src`, and `validate_assets`.
 
 ## Current Build Status
 
-- **Complete (Turns 1–5):** Specifications and versioned role assets, isolated context builders, Gate A validators, append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, and the single-origin web UI.
-- **Upcoming:** Turn 6 adds the Gate B semantic audit, model benchmarks, and a whole-codebase decay audit. Turn 7 hardens security and deploys to Render.
-- **Status Note:** The Gate B setting is saved with each run but does nothing yet. There is no public deployment. Milestones live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **Complete (Turns 1–6):** Specifications and versioned role assets, isolated context builders, Gate A validators, append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the single-origin web UI, the optional Gate B semantic audit, the seven-vendor `diverse_panel` preset, and a benchmark harness.
+- **Upcoming:** Turn 7 hardens security, closes the items deferred by the Turn 6 decay audit, and deploys to Render.
+- **Status Note:** Order bias and the paid presets are not measured yet ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)), and Gate B has only been tested offline. With Gate B on, a run needs at least 14 model calls instead of 7. There is no public deployment. Milestones live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Project Navigation
 
@@ -76,8 +77,9 @@ All automated checks run offline with zero live API calls.
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | UI flow, information hierarchy, unmerged 3-column verdict layout, and failure states |
 | [`AGENTS.md`](AGENTS.md) | Repository invariants, working protocol, and mandatory verification gate |
 | [`docs/COORDINATION_DESIGN.md`](docs/COORDINATION_DESIGN.md) | 5-part pre-orchestration multi-agent workflow, isolation boundaries, and failure policy |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-007) |
-| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–5 |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-008) |
+| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–6 |
+| [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Benchmark results, what is not measured, and the commands to measure it |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Turn-by-turn plan synced with Checkpoint and Final deadlines |
 | [`docs/AUDIT_TRAIL.md`](docs/AUDIT_TRAIL.md) | Master turn index linking specs, decisions, verification outputs, history, and commit SHAs |
 | [`CHANGELOG.md`](CHANGELOG.md) | Chronological release and turn-level change log (IST timestamps) |

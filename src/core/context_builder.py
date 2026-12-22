@@ -52,7 +52,7 @@ class IsolationProof(TypedDict):
     blind_spots_injected: bool
 
 
-def _serialize_fenced_json(model: BaseModel) -> str:
+def serialize_fenced_json(model: BaseModel) -> str:
     """Serialize a Pydantic model to JSON with angle brackets Unicode-escaped.
 
     Escaping `<` and `>` as JSON Unicode escapes (`\\u003c`, `\\u003e`) neutralizes any
@@ -63,7 +63,7 @@ def _serialize_fenced_json(model: BaseModel) -> str:
     return raw_json.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
-def _format_bullets(items: Sequence[str]) -> str:
+def format_bullets(items: Sequence[str]) -> str:
     return "\n".join(f"- {item}" for item in items)
 
 
@@ -107,17 +107,17 @@ def build_advocate_messages(
         f"Side: {role.side}",
         f"Task: {role.task}",
         f"Background: {role.background}",
-        "Values:\n" + _format_bullets(role.values),
-        "Key evidence to stress:\n" + _format_bullets(role.key_evidence),
+        "Values:\n" + format_bullets(role.values),
+        "Key evidence to stress:\n" + format_bullets(role.key_evidence),
         f"How to argue: {role.how_to_argue}",
-        "Must admit:\n" + _format_bullets(role.must_admit),
+        "Must admit:\n" + format_bullets(role.must_admit),
         f"Tone: {role.tone}",
-        "Must not:\n" + _format_bullets(role.must_not),
+        "Must not:\n" + format_bullets(role.must_not),
     ]
     if role.hindsight_guard_note:
         role_lines.append(f"Hindsight guard note: {role.hindsight_guard_note}")
     if role.inject_blind_spots_into_prompt:
-        role_lines.append("Blind spots:\n" + _format_bullets(role.blind_spots))
+        role_lines.append("Blind spots:\n" + format_bullets(role.blind_spots))
 
     output_contract = (
         "REQUIRED JSON OUTPUT SCHEMA (AdvocateBrief):\n"
@@ -151,7 +151,7 @@ def build_advocate_messages(
     user_content = (
         "Analyze the following Charge Sheet in character as your assigned Advocate role and "
         "return only the AdvocateBrief JSON object.\n\n"
-        f"<charge_sheet>\n{_serialize_fenced_json(charge_sheet)}\n</charge_sheet>"
+        f"<charge_sheet>\n{serialize_fenced_json(charge_sheet)}\n</charge_sheet>"
     )
     return [
         {"role": "system", "content": system_content},
@@ -248,14 +248,14 @@ def build_judge_messages(
 
     brief_blocks = "\n".join(
         f'<brief advocate="{aid}" side="{ADVOCATE_SIDES[aid]}">\n'
-        f"{_serialize_fenced_json(advocate_briefs[aid])}\n"
+        f"{serialize_fenced_json(advocate_briefs[aid])}\n"
         "</brief>"
         for aid in order
     )
     user_content = (
         "Review the Charge Sheet and all four Advocate Briefs, deliberate on every mandatory "
         "question first, and return only the JudgeRuling JSON object.\n\n"
-        f"<charge_sheet>\n{_serialize_fenced_json(charge_sheet)}\n</charge_sheet>\n\n"
+        f"<charge_sheet>\n{serialize_fenced_json(charge_sheet)}\n</charge_sheet>\n\n"
         f"<advocate_briefs>\n{brief_blocks}\n</advocate_briefs>"
     )
     return [

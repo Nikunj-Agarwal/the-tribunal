@@ -17,12 +17,35 @@ EXPECTED_ADVOCATES = frozenset(
     {"jon_snow", "tyrion_lannister", "daenerys_targaryen", "grey_worm"}
 )
 EXPECTED_JUDGES = frozenset({"judge_a_kant", "judge_b_mill", "judge_c_arendt"})
-EXPECTED_PRESETS = frozenset({"free", "economy", "frontier_judges"})
+EXPECTED_PRESETS = frozenset({"free", "economy", "frontier_judges", "diverse_panel"})
+EXPECTED_ROLES = EXPECTED_ADVOCATES | EXPECTED_JUDGES
 
 
 def _load_and_validate(path: Path, model_cls: type[TModel]) -> TModel:
     raw = json.loads(path.read_text(encoding="utf-8"))
     return model_cls.model_validate(raw)
+
+
+def check_model_presets(models_cfg: ModelsConfig) -> None:
+    """Raise if a required preset is missing or a preset would route roles wrongly."""
+    missing_presets = sorted(EXPECTED_PRESETS - models_cfg.presets.keys())
+    if missing_presets:
+        raise ValueError(f"missing required presets {missing_presets}")
+    for name, preset in models_cfg.presets.items():
+        # A misspelled role would silently fall back to the stage default.
+        unknown_roles = sorted(preset.role_overrides.keys() - EXPECTED_ROLES)
+        if unknown_roles:
+            raise ValueError(f"preset {name}: unknown role_overrides {unknown_roles}")
+
+    panel = models_cfg.presets["diverse_panel"]
+    unassigned = sorted(EXPECTED_ROLES - panel.role_overrides.keys())
+    if unassigned:
+        raise ValueError(f"preset diverse_panel: roles without their own model {unassigned}")
+    primaries = {selection.primary for selection in panel.role_overrides.values()}
+    if len(primaries) != len(EXPECTED_ROLES):
+        raise ValueError("preset diverse_panel: every role needs a different primary model")
+    if panel.gate_b_auditor.primary in primaries:
+        raise ValueError("preset diverse_panel: the auditor must not also be an agent's model")
 
 
 def validate_all_assets(repo_root: Path | None = None) -> list[str]:
@@ -78,9 +101,7 @@ def validate_all_assets(repo_root: Path | None = None) -> list[str]:
 
     models_path = root / "config" / "models.json"
     models_cfg = _load_and_validate(models_path, ModelsConfig)
-    if not EXPECTED_PRESETS.issubset(models_cfg.presets.keys()):
-        missing_presets = sorted(EXPECTED_PRESETS - models_cfg.presets.keys())
-        raise ValueError(f"{models_path}: missing required presets {missing_presets}")
+    check_model_presets(models_cfg)
     validated.append(
         f"PASS ModelsConfig: {models_path.relative_to(root)} ({len(models_cfg.presets)} presets)"
     )

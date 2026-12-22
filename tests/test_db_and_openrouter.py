@@ -968,10 +968,10 @@ def _rate_limited(
 @pytest.mark.parametrize(
     ("retry_after", "expected_ranges"),
     [
-        # Positive numeric values are honoured exactly, within [0.5, 8.0].
-        ("3", [(3.0, 3.0), (3.0, 3.0)]),
-        ("0.01", [(0.5, 0.5), (0.5, 0.5)]),
-        ("3600", [(8.0, 8.0), (8.0, 8.0)]),
+        # Positive numeric values are clamped to [0.5, 8.0], plus up to 0.75s of jitter.
+        ("3", [(3.0, 3.75), (3.0, 3.75)]),
+        ("0.01", [(0.5, 1.25), (0.5, 1.25)]),
+        ("3600", [(8.0, 8.75), (8.0, 8.75)]),
         # Anything else falls back to 2s then 4s, plus up to 0.75s of jitter.
         (None, [(2.0, 2.75), (4.0, 4.75)]),
         ("0", [(2.0, 2.75), (4.0, 4.75)]),
@@ -1056,7 +1056,8 @@ async def test_three_primary_429s_fall_back_on_the_fourth_call(
 
     assert result.status == ("PASSED" if expected_error is None else "FAILED")
     assert result.error_code == expected_error
-    assert sleeps == [1.0, 1.0]
+    assert len(sleeps) == 2
+    assert all(1.0 <= slept <= 1.75 for slept in sleeps)
     assert [r.body["model"] for r in recorded] == [selection.primary] * 3 + [selection.fallback]
     with session_scope(memory_db) as session:
         entries = list_ledger_entries(session, run_id=run_id)
@@ -1066,6 +1067,40 @@ async def test_three_primary_429s_fall_back_on_the_fourth_call(
             (selection.primary, "RETRIED", "HTTP_429"),
             (selection.fallback, expected_status, expected_error),
         ]
+
+
+@pytest.mark.parametrize(("retry_after", "base_s"), [("5", 5.0), ("3600", 8.0)])
+async def test_agents_throttled_together_do_not_retry_in_lockstep(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    retry_after: str,
+    base_s: float,
+) -> None:
+    throttled: set[str] = set()
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        system = json.loads(request.content)["messages"][0]["content"]
+        role_id = next(aid for aid in ADVOCATE_ORDER if f"({aid} " in system)
+        if role_id not in throttled:
+            throttled.add(role_id)
+            return _rate_limited(retry_after)
+        return _ok_completion(_valid_advocate_payload())
+
+    sleeps: list[float] = []
+
+    async def _record_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    client = _make_client(memory_db, assets, httpx.MockTransport(_handler), _record_sleep)
+    results = await asyncio.gather(
+        *(
+            client.call_advocate(assets.canonical_case.data, assets.advocates[aid].data)
+            for aid in ADVOCATE_ORDER
+        )
+    )
+    assert [result.status for result in results] == ["PASSED"] * 4
+    assert len(set(sleeps)) == 4
+    assert all(base_s <= slept <= base_s + 0.75 for slept in sleeps)
 
 
 async def test_503_after_a_429_falls_back_without_a_second_wait(
@@ -1091,7 +1126,8 @@ async def test_503_after_a_429_falls_back_without_a_second_wait(
         assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
     )
     assert result.status == "PASSED"
-    assert sleeps == [1.0]
+    assert len(sleeps) == 1
+    assert 1.0 <= sleeps[0] <= 1.75
     assert [r.body["model"] for r in recorded] == [
         selection.primary,
         selection.primary,

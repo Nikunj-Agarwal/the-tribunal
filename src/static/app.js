@@ -28,6 +28,9 @@ const JUDGE_SECTION_ORDER = [
   "doubt"
 ];
 
+const RUN_STREAM_EVENTS = ["run_status", "agent_status", "gate_b_result", "run_terminal"];
+const GATE_B_LEDGER_SUFFIX = ":gate_b";
+
 const ACTIVE_AGENT_STATUSES = ["RUNNING", "VALIDATING", "RETRYING"];
 const MAX_GATE_A_RETRIES = 2;
 const MAX_CLOSING_WORDS = 120;
@@ -46,10 +49,20 @@ const ROLE_LABELS = {
   judge_c_arendt: "Judge C (Arendt)"
 };
 
+const GATE_B_CHECK_LABELS = {
+  fact_citation_fidelity: "Claims match the cited facts",
+  must_admit_present: "Covers what the role must address",
+  must_not_respected: "Stays within the role's limits",
+  fair_opposition: "States the opposing case fairly",
+  no_hindsight: "No hindsight",
+  guesses_labeled: "Guesses are labelled"
+};
+
 const RUN_STATUS_LABELS = {
   QUEUED: "Queued",
   RUNNING_STAGE_1: "Stage 1 running",
   RUNNING_STAGE_2: "Stage 2 running",
+  RUNNING_GATE_B: "Gate B audits running",
   COMPLETED: "Completed",
   FAILED_STAGE_1: "Failed in Stage 1",
   PARTIAL_FAILURE: "Partial failure",
@@ -181,6 +194,9 @@ function countWords(text) {
 }
 
 function roleLabel(roleId) {
+  if (roleId.endsWith(GATE_B_LEDGER_SUFFIX)) {
+    return `${roleLabel(roleId.slice(0, -GATE_B_LEDGER_SUFFIX.length))} (Gate B)`;
+  }
   return ROLE_LABELS[roleId] || roleId;
 }
 
@@ -786,6 +802,13 @@ function allCards(detail) {
 
 /** Apply one status event. Events carry no briefs or rulings, so stale output is cleared. */
 function applyEvent(detail, type, data) {
+  if (type === "gate_b_result") {
+    const audited = allCards(detail).find((item) => item.role_id === data.role_id);
+    if (audited && audited.status === "PASSED") {
+      audited.gate_b_result = data.gate_b_result;
+    }
+    return;
+  }
   if (type !== "agent_status") {
     detail.status = data.status;
     detail.error_message = data.error_message;
@@ -807,6 +830,7 @@ function applyEvent(detail, type, data) {
   }
   if (data.status === "QUEUED" || isActiveAgent(data.status)) {
     card.gate_a_result = null;
+    card.gate_b_result = null;
     card.raw_response_text = null;
     if ("brief" in card) {
       card.brief = null;
@@ -859,7 +883,7 @@ function openStream(session) {
       refreshSpend();
     }
   });
-  for (const type of ["run_status", "agent_status", "run_terminal"]) {
+  for (const type of RUN_STREAM_EVENTS) {
     source.addEventListener(type, (event) => {
       if (session.source === source) {
         handleEvent(session, type, JSON.parse(event.data));
@@ -1021,7 +1045,7 @@ function renderRunHeader(detail) {
     `Case ${detail.case_id}`,
     `Preset ${detail.preset_name}`,
     `Started ${formatTime(detail.created_at)}`,
-    detail.gate_b_enabled ? "Gate B stored for Turn 6" : "Gate B off"
+    detail.gate_b_enabled ? "Gate B on" : "Gate B off"
   ];
   if (detail.simulate_failure_role) {
     meta.push(`Failure test: ${roleLabel(detail.simulate_failure_role)}`);
@@ -1168,6 +1192,7 @@ function renderCards(session) {
       const signature = JSON.stringify([
         card,
         describeStatus(detail, card),
+        gateBState(detail, card),
         retry,
         retry.offered ? session.retryPending : null,
         session.retryErrors.get(card.role_id) || null
@@ -1264,6 +1289,96 @@ function gateASection(card) {
   );
 }
 
+/** Name the audit state, so a missing audit always says why it is missing. */
+function gateBState(detail, card) {
+  if (!detail.gate_b_enabled) {
+    return "off";
+  }
+  if (card.status !== "PASSED") {
+    return "skipped";
+  }
+  const audit = card.gate_b_result;
+  if (audit) {
+    if (audit.error_code) {
+      return "failed";
+    }
+    return audit.passed ? "passed" : "flagged";
+  }
+  if (detail.status === "RUNNING_GATE_B") {
+    return "running";
+  }
+  const judgesPending = detail.protocol.judges.some(
+    (judge) => judge.status === "QUEUED" || isActiveAgent(judge.status)
+  );
+  return !isTerminal(detail.status) || judgesPending ? "waiting" : "missing";
+}
+
+function gateBSection(session, card) {
+  const notes = {
+    off: "Gate B: off for this run",
+    skipped: "Gate B: skipped, because it needs a Gate A pass",
+    running: "Gate B: audit running",
+    waiting: "Gate B: runs after the judges finish",
+    missing: "Gate B: no audit was recorded for this output"
+  };
+  const status = gateBState(session.detail, card);
+  if (notes[status]) {
+    return el("p", { className: "gate muted", text: notes[status] });
+  }
+  const audit = card.gate_b_result;
+  if (status === "failed") {
+    return el(
+      "div",
+      { className: "gate" },
+      el("span", { className: "gate-badge is-failed", text: "Gate B audit failed" }),
+      el("p", {}, el("code", { text: audit.error_code })),
+      el("p", { text: audit.error_message }),
+      el("p", { text: "This output is unaudited. Its Gate A pass still stands." })
+    );
+  }
+  const flagged = audit.checks.filter((check) => !check.passed).length;
+  return el(
+    "div",
+    { className: "gate" },
+    el("span", {
+      className: `gate-badge is-${status}`,
+      text: status === "passed" ? "Gate B passed" : "Gate B flagged"
+    }),
+    el("span", {
+      className: "muted",
+      text:
+        status === "passed"
+          ? ` ${audit.checks.length} checks`
+          : ` ${flagged} of ${audit.checks.length} checks. Warning only.`
+    }),
+    disclosure(
+      `${session.runId}:${card.role_id}:gate-b`,
+      "Gate B audit details",
+      el("p", { text: audit.summary }),
+      el(
+        "ul",
+        { className: "check-list" },
+        audit.checks.map((check) =>
+          el(
+            "li",
+            {},
+            el("span", {
+              className: `gate-badge is-${check.passed ? "passed" : "flagged"}`,
+              text: check.passed ? "OK" : "Flag"
+            }),
+            el("span", {
+              className: "check-name",
+              text: GATE_B_CHECK_LABELS[check.check_id] || check.check_id
+            }),
+            el("p", { text: check.detail })
+          )
+        )
+      ),
+      el("p", { className: "provenance", text: `Audited by ${audit.auditor_model_id}` })
+    )
+  );
+}
+
 function isolationSection(session, card) {
   const proof = card.isolation_proof;
   const key = `${session.runId}:${card.role_id}:isolation`;
@@ -1355,6 +1470,7 @@ function failedBody(session, card) {
     el("p", { text: `Attempts: ${card.attempt_count}` }),
     retrySection(session, card),
     gateASection(card),
+    gateBSection(session, card),
     card.raw_response_text
       ? disclosure(
           `${session.runId}:${card.role_id}:raw`,
@@ -1458,6 +1574,7 @@ function judgeCard(session, card) {
       "footer",
       { className: "card-section" },
       gateASection(card),
+      gateBSection(session, card),
       provenance(card),
       isolationSection(session, card)
     )
@@ -1504,6 +1621,7 @@ function advocateCard(session, card) {
       "footer",
       { className: "card-section" },
       gateASection(card),
+      gateBSection(session, card),
       provenance(card),
       isolationSection(session, card)
     )
@@ -1521,6 +1639,9 @@ function judgmentLockReason(detail) {
       "Locked: Stage 1 failed, so no judge has ruled. " +
       "Retry the failed advocate to open Stage 2."
     );
+  }
+  if (detail.status === "RUNNING_GATE_B") {
+    return "Locked until the Gate B audits finish. The rulings above are final.";
   }
   return "Locked while the Tribunal is deliberating. It opens when all judges have finished.";
 }
@@ -1863,7 +1984,9 @@ function renderBudget(session) {
       ),
       el("p", {
         className: "muted",
-        text: "Latency adds up every call an agent made. Attempts counts Gate A attempts."
+        text:
+          "Latency adds up every call an agent made. Attempts counts Gate A attempts, or " +
+          "calls for a Gate B audit. Audits are listed apart from the agent they check."
       })
     ),
     el(
