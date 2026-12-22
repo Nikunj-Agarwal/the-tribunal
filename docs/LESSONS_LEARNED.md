@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–4 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–5 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
@@ -49,3 +49,6 @@ Generalizable rules distilled from Turns 1–4 of **The Tribunal**. Read this do
 
 16. **Test free and reasoning models on real prompts before locking them as defaults.**
     A model can exist in the catalog and accept every parameter, yet spend its output budget on hidden reasoning or miss the deadline. Measure latency, reasoning tokens, and validator results with the production prompt, token cap, and timeout.
+
+17. **Close `EventSource` yourself, and test the page with the server killed.**
+    Browsers reconnect after a normal end of stream, so a finished run would be polled forever. Close the stream on the terminal event, take over reconnection on errors, and say at once that updates have stopped. Static tests cannot catch a page that keeps showing "running" while the server is gone.

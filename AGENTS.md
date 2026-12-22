@@ -12,7 +12,7 @@ This repository implements **The Tribunal**, a cognified web application where 4
 
 ## 2. Tech Stack & Conventions
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite locally via `DATABASE_URL`, PostgreSQL on Render), `httpx` (async) for OpenRouter API calls.
-- **Frontend:** Single-origin static UI served by FastAPI (`src/static/index.html`, `src/static/app.js`, Tailwind CSS CDN). No Node build step required.
+- **Frontend:** Single-origin static UI served by FastAPI (`src/static/index.html`, `src/static/styles.css`, `src/static/app.js`), fully self-hosted with no CDN or other external assets (ADR-007). No Node build step required.
 - **Secrets:** `OPENROUTER_API_KEY` lives strictly in server-side `.env` (gitignored). Never expose keys to client JS or logs.
 - **Type Safety:** Full type annotations everywhere. `mypy --strict src` must pass with 0 errors.
 

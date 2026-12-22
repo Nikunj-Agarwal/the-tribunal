@@ -98,7 +98,7 @@ A valid Charge Sheet JSON object must contain:
   - `lifetime_system_cap_usd`: `4.00`
 - Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new paid runs with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
 - Rate limit: Max `10` new runs and `20` agent retries per IP per hour on public deployment. Behind proxies the client IP is read from the right of `X-Forwarded-For` using `TRUSTED_PROXY_HOPS`.
-- Testing hook: A clearly labeled `"Simulate Judge B Failure"` toggle in the UI (and `simulate_failure_role` optional API field) forces a controlled failure in Stage 2 so any reviewer can verify loud failure handling without breaking API keys.
+- Testing hook: A clearly labeled `"Failure-mode test"` dropdown in the UI (and `simulate_failure_role` optional API field) forces a controlled failure of any one of the 7 roles so any reviewer can verify loud failure handling and single-agent retry without breaking API keys.
 
 ## 7. API Endpoints
 - `GET /` — Serves the Tribunal web UI.

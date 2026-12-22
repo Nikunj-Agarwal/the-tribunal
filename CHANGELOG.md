@@ -4,6 +4,27 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 05 — 2026-12-22 15:36 IST — Single-Origin Frontend UI
+#### Added
+- `src/static/index.html`, `styles.css`, `app.js`, `favicon.svg`: the full Tribunal UI, with no build step and no external assets.
+- `/static` mount in `src/api/app.py`. `GET /` still serves `index.html`.
+- Case summary and JSON editor, preset, Gate B and failure-test controls, live SSE tracker with the Gate A barrier, Protocol and Budget views, single-agent retry, human judgment, JSON downloads, and a past-runs drawer.
+- `tests/test_frontend_ui.py`: 33 tests covering asset serving, path traversal, forbidden DOM sinks, external URLs, verdict-synthesis and mean-latency labels, and constants shared with the backend.
+- `ADR-007`, and lesson 17 on closing `EventSource`.
+
+#### Changed
+- `tests/test_failure_modes.py`: the assertion that `/` has no `<script` now requires exactly one external same-origin script with an empty body and no inline handlers.
+- `AGENTS.md`, `SPEC.md`, `DESIGN_SPEC.md`: only the lines that contradicted the approved plan (Tailwind CDN, verdict position, Judge B-only failure test).
+- `README.md`: current status, run command, and test count. It still described Turn 3.5.
+- Backfilled Turn 4.1 SHAs `7a28941` / `bcf8f8d`.
+
+#### Verified
+- 169 offline tests, 0 warnings. Browser pass against an offline stub under `default-src 'self'` with no violations.
+
+#### Known limits
+- No live model calls this turn, so four parallel free-tier advocates remain untested.
+- Gate B is stored but not run until Turn 6.
+
 ### Turn 04.1 — 2026-12-22 15:10 IST — Free Preset on `z-ai/glm-5.3:free` and HTTP 429 Backoff
 #### Added
 - `src/core/openrouter.py`: up to 2 waits and retries on the primary model after HTTP 429, before the single fallback attempt. Waits follow a clamped `Retry-After`, otherwise jittered exponential backoff. `sleep_fn` is injectable for tests.
