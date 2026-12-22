@@ -4,6 +4,22 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 04.1 — 2026-12-22 15:10 IST — Free Preset on `z-ai/glm-5.3:free` and HTTP 429 Backoff
+#### Added
+- `src/core/openrouter.py`: up to 2 waits and retries on the primary model after HTTP 429, before the single fallback attempt. Waits follow a clamped `Retry-After`, otherwise jittered exponential backoff. `sleep_fn` is injectable for tests.
+- OpenRouter's redacted 429 reason, including the upstream provider's message, is logged at `WARNING`.
+
+#### Changed
+- `config/models.json`: all `"free"` roles use `z-ai/glm-5.3:free` with `reasoning_effort: "low"`, replacing Nemotron, which truncated its JSON and exceeded the 45s limit.
+- Tests check the reasoning setting on `"free"` advocates and judges, and its absence on the paid presets.
+- `docs/DECISIONS.md` and `docs/LESSONS_LEARNED.md`: recorded the live model diagnostic.
+
+#### Verified
+- 136 offline tests, 0 warnings. The live smoke call passed on `z-ai/glm-5.3:free` after two upstream 429s, with 3 ledger rows and $0 cost.
+
+#### Known limits
+- Parallel seven-role runs on the free tier are not yet tested live, and `openrouter/free` has timed out in both live attempts.
+
 ### Turn 04 (Critic hardening) — 2026-12-22 14:50 IST — Fixes for Audit Findings B1–B5 and I1–I10
 #### Added
 - `src/core/text_safety.py`: `sanitize_text_for_db` strips NUL and replaces lone surrogates before persistence.

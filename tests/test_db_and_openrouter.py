@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -585,16 +585,22 @@ def _all_valid_briefs() -> dict[str, AdvocateBrief]:
     return {aid: base.model_copy(deep=True) for aid in ADVOCATE_ORDER}
 
 
+async def _unexpected_sleep(seconds: float) -> None:
+    raise AssertionError(f"Unexpected {seconds}s backoff: only a primary HTTP 429 may wait")
+
+
 def _make_client(
     memory_db: sessionmaker[Session],
     assets: AssetBundle,
     transport: httpx.MockTransport,
+    sleep_fn: Callable[[float], Awaitable[None]] = _unexpected_sleep,
 ) -> OpenRouterClient:
     return OpenRouterClient(
         session_factory=memory_db,
         models_config=assets.models_config.data,
         api_key="sk-or-test-key-000111222",
         transport=transport,
+        sleep_fn=sleep_fn,
     )
 
 
@@ -822,7 +828,7 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
             # The provider echoes a slug without ":free"; the requested slug still decides.
             _ok_completion(
                 _valid_advocate_payload(),
-                model="nvidia/nemotron-3.5-super-vl",
+                model="z-ai/glm-5.3",
                 prompt_tokens=500,
                 completion_tokens=500,
                 cost=None,
@@ -897,7 +903,7 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
 
 
 # ---------------------------------------------------------------------------
-# 6. Model Fallback Chain (503 / 429 / Timeout, Both Fail, Non-Retryable 401)
+# 6. Model Fallback Chain (429 Backoff, Immediate 503 / Timeout, Both Fail, 401)
 # ---------------------------------------------------------------------------
 
 
@@ -905,7 +911,8 @@ async def test_openrouter_contract_and_defensive_cost_parsing(
     ("primary_step", "expected_error_code"),
     [
         (_error_response(503, "Service unavailable"), "HTTP_503"),
-        (_error_response(429, "Rate limited"), "HTTP_429"),
+        (_error_response(502, "Bad gateway"), "HTTP_502"),
+        (_error_response(504, "Gateway timeout"), "HTTP_504"),
         (httpx.ReadTimeout("Simulated read timeout"), "OPENROUTER_TIMEOUT"),
     ],
 )
@@ -946,6 +953,246 @@ async def test_model_fallback_recovers_on_retryable_errors(
             (selection.primary, "RETRIED", expected_error_code),
             (selection.fallback, "SUCCEEDED", None),
         ]
+
+
+def _rate_limited(
+    retry_after: str | None = None, *, body: dict[str, Any] | str | None = None
+) -> httpx.Response:
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    if isinstance(body, str):
+        return httpx.Response(429, headers=headers, text=body)
+    payload = body or {"error": {"message": "Rate limited", "code": 429}}
+    return httpx.Response(429, headers=headers, json=payload)
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected_ranges"),
+    [
+        # Positive numeric values are honoured exactly, within [0.5, 8.0].
+        ("3", [(3.0, 3.0), (3.0, 3.0)]),
+        ("0.01", [(0.5, 0.5), (0.5, 0.5)]),
+        ("3600", [(8.0, 8.0), (8.0, 8.0)]),
+        # Anything else falls back to 2s then 4s, plus up to 0.75s of jitter.
+        (None, [(2.0, 2.75), (4.0, 4.75)]),
+        ("0", [(2.0, 2.75), (4.0, 4.75)]),
+        ("-5", [(2.0, 2.75), (4.0, 4.75)]),
+        ("nan", [(2.0, 2.75), (4.0, 4.75)]),
+        ("inf", [(2.0, 2.75), (4.0, 4.75)]),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", [(2.0, 2.75), (4.0, 4.75)]),
+    ],
+)
+async def test_primary_429_waits_and_recovers_without_fallback(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    retry_after: str | None,
+    expected_ranges: list[tuple[float, float]],
+) -> None:
+    selection = assets.models_config.data.presets["economy"].advocate
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport(
+        [
+            _rate_limited(retry_after),
+            _rate_limited(retry_after),
+            _ok_completion(_valid_advocate_payload(), cost=0.0031),
+        ]
+    )
+    sleeps: list[float] = []
+
+    async def _record_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        # Earlier calls are already in the ledger, and nothing is held while waiting.
+        assert _ledger_rows(memory_db, run_id) == [("RETRIED", "HTTP_429")] * len(sleeps)
+        assert client._reservations == {}
+
+    client = _make_client(memory_db, assets, transport, _record_sleep)
+    result = await client.call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+
+    assert result.status == "PASSED"
+    assert result.model_id == selection.primary
+    assert result.attempt_count == 1
+    assert [r.body["model"] for r in recorded] == [selection.primary] * 3
+    assert len(sleeps) == 2
+    for slept, (low, high) in zip(sleeps, expected_ranges, strict=True):
+        assert low <= slept <= high
+    with session_scope(memory_db) as session:
+        entries = list_ledger_entries(session, run_id=run_id)
+        assert [(e.model_id, e.status, e.error_code, e.cost_usd) for e in entries] == [
+            (selection.primary, "RETRIED", "HTTP_429", 0.0),
+            (selection.primary, "RETRIED", "HTTP_429", 0.0),
+            (selection.primary, "SUCCEEDED", None, 0.0031),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("fallback_step", "expected_status", "expected_error"),
+    [
+        (_ok_completion(_valid_advocate_payload()), "SUCCEEDED", None),
+        # The fallback gets one attempt: its own 429 is final and never waits.
+        (_rate_limited("1"), "FAILED", "HTTP_429"),
+    ],
+    ids=["fallback-succeeds", "fallback-429"],
+)
+async def test_three_primary_429s_fall_back_on_the_fourth_call(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    fallback_step: _TransportStep,
+    expected_status: str,
+    expected_error: str | None,
+) -> None:
+    selection = assets.models_config.data.presets["economy"].advocate
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport([_rate_limited("1")] * 3 + [fallback_step])
+    sleeps: list[float] = []
+
+    async def _record_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    client = _make_client(memory_db, assets, transport, _record_sleep)
+    result = await client.call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+
+    assert result.status == ("PASSED" if expected_error is None else "FAILED")
+    assert result.error_code == expected_error
+    assert sleeps == [1.0, 1.0]
+    assert [r.body["model"] for r in recorded] == [selection.primary] * 3 + [selection.fallback]
+    with session_scope(memory_db) as session:
+        entries = list_ledger_entries(session, run_id=run_id)
+        assert [(e.model_id, e.status, e.error_code) for e in entries] == [
+            (selection.primary, "RETRIED", "HTTP_429"),
+            (selection.primary, "RETRIED", "HTTP_429"),
+            (selection.primary, "RETRIED", "HTTP_429"),
+            (selection.fallback, expected_status, expected_error),
+        ]
+
+
+async def test_503_after_a_429_falls_back_without_a_second_wait(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    selection = assets.models_config.data.presets["economy"].advocate
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport(
+        [
+            _rate_limited("1"),
+            _error_response(503, "Overloaded"),
+            _ok_completion(_valid_advocate_payload()),
+        ]
+    )
+    sleeps: list[float] = []
+
+    async def _record_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    client = _make_client(memory_db, assets, transport, _record_sleep)
+    result = await client.call_advocate(
+        assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+    )
+    assert result.status == "PASSED"
+    assert sleeps == [1.0]
+    assert [r.body["model"] for r in recorded] == [
+        selection.primary,
+        selection.primary,
+        selection.fallback,
+    ]
+    assert _ledger_rows(memory_db, run_id) == [
+        ("RETRIED", "HTTP_429"),
+        ("RETRIED", "HTTP_503"),
+        ("SUCCEEDED", None),
+    ]
+
+
+async def test_cancellation_during_backoff_adds_no_ledger_row(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    waiting = asyncio.Event()
+
+    async def _hang(_: float) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, recorded = _build_mock_transport([_rate_limited()])
+    client = _make_client(memory_db, assets, transport, _hang)
+    task = asyncio.create_task(
+        client.call_advocate(
+            assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+        )
+    )
+    await asyncio.wait_for(waiting.wait(), timeout=5.0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(recorded) == 1
+    assert client._reservations == {}
+    assert _ledger_rows(memory_db, run_id) == [("RETRIED", "HTTP_429")]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_reason"),
+    [
+        (
+            {
+                "error": {
+                    "message": "Provider returned error",
+                    "code": 429,
+                    "metadata": {"raw": "model is rate-limited\nupstream " + "x" * 200},
+                }
+            },
+            "Provider returned error (upstream: model is rate-limited upstream xxx",
+        ),
+        ({"error": {"message": "Daily free limit reached"}}, "Daily free limit reached"),
+        ("plain text throttle", "plain text throttle"),
+    ],
+    ids=["upstream-metadata", "message-only", "raw-text"],
+)
+async def test_429_reason_is_logged_with_secrets_redacted_before_truncation(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    body: dict[str, Any] | str,
+    expected_reason: str,
+) -> None:
+    # This key matches no sk-or pattern, so only the intact literal can be redacted. Put it
+    # across the 300-character cut: truncating first would leave a readable prefix.
+    secret = "proxysecret-0123456789"
+    monkeypatch.setenv("OPENROUTER_API_KEY", secret)
+
+    def _with_secret(text: str, prefix_chars: int = 0) -> str:
+        return text + " " + "y" * (285 - prefix_chars - len(text) - 1) + secret
+
+    hostile: dict[str, Any] | str
+    if isinstance(body, str):
+        hostile = _with_secret(body)
+    elif "metadata" in body["error"]:
+        prefix = len("Provider returned error (upstream: ")
+        raw = _with_secret(body["error"]["metadata"]["raw"], prefix)
+        hostile = {"error": {**body["error"], "metadata": {"raw": raw}}}
+    else:
+        hostile = {"error": {"message": _with_secret(body["error"]["message"])}}
+
+    async def _no_wait(_: float) -> None:
+        return None
+
+    run_id = _create_run_in_db(memory_db, assets)
+    transport, _ = _build_mock_transport(
+        [_rate_limited(body=hostile), _ok_completion(_valid_advocate_payload())]
+    )
+    client = _make_client(memory_db, assets, transport, _no_wait)
+    with caplog.at_level(logging.WARNING, logger="src.core.openrouter"):
+        result = await client.call_advocate(
+            assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+        )
+    assert result.status == "PASSED"
+    reasons = [r.getMessage() for r in caplog.records if "reason:" in r.getMessage()]
+    assert len(reasons) == 1
+    assert expected_reason in reasons[0]
+    assert "\n" not in reasons[0]
+    assert "proxysecret" not in caplog.text
 
 
 async def test_model_fallback_both_failing_and_non_retryable_401(
@@ -1240,7 +1487,7 @@ async def test_explicit_one_to_one_ledger_accuracy_combined_fallback_and_gate_a_
 # ---------------------------------------------------------------------------
 
 
-async def test_reasoning_effort_payload_for_free_judge_and_omitted_when_none(
+async def test_reasoning_effort_payload_for_free_preset_and_omitted_when_none(
     memory_db: sessionmaker[Session],
     assets: AssetBundle,
 ) -> None:
@@ -1255,6 +1502,7 @@ async def test_reasoning_effort_payload_for_free_judge_and_omitted_when_none(
             _ok_completion(_valid_judge_payload(kant.mandatory_questions), cost=0.0),
             _ok_completion(_valid_advocate_payload(), cost=0.0),
         ]
+        * 3
     )
     client = _make_client(memory_db, assets, transport)
 
@@ -1264,11 +1512,16 @@ async def test_reasoning_effort_payload_for_free_judge_and_omitted_when_none(
     assert judge_res.status == "PASSED"
     assert adv_res.status == "PASSED"
     assert len(recorded) == 2
-    assert recorded[0].body["model"] == "z-ai/glm-5.3:free"
-    assert recorded[0].body["reasoning"] == {"effort": "low"}
-    assert recorded[0].body["max_tokens"] == 8192
-    assert "reasoning" not in recorded[1].body
-    assert recorded[1].body["max_tokens"] == 4096
+    for req, max_tokens in zip(recorded, (8192, 4096), strict=True):
+        assert req.body["model"] == "z-ai/glm-5.3:free"
+        assert req.body["reasoning"] == {"effort": "low"}
+        assert req.body["max_tokens"] == max_tokens
+
+    for preset_name in ("economy", "frontier_judges"):
+        await client.call_judge(case, briefs, kant, preset_name=preset_name, run_id=run_id)
+        await client.call_advocate(case, jon, preset_name=preset_name, run_id=run_id)
+    assert len(recorded) == 6
+    assert all("reasoning" not in req.body for req in recorded[2:])
 
 
 def test_openrouter_base_url_env_override_and_validation(
@@ -1372,7 +1625,7 @@ async def test_actual_returned_model_recorded_in_ledger_and_result(
     with session_scope(memory_db) as session:
         entries = list_ledger_entries(session, run_id=run_id)
         assert [(e.model_id, e.status) for e in entries] == [
-            ("nvidia/nemotron-3.5-super-vl:free", "RETRIED"),
+            ("z-ai/glm-5.3:free", "RETRIED"),
             (returned_model, "SUCCEEDED"),
             (returned_model, "SUCCEEDED"),
         ]

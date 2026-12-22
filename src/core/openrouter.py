@@ -7,6 +7,7 @@ import inspect
 import json
 import math
 import os
+import random
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -57,12 +58,19 @@ DEFAULT_PAID_CALL_RESERVATION_USD = 0.02
 FREE_ROUTER_MODEL_ID = "openrouter/free"
 MAX_MODEL_ID_LENGTH = 128
 MAX_ERROR_DETAIL_CHARS = 300
+# HTTP 429 on the primary model: bounded waits before switching to the fallback.
+MAX_PRIMARY_RATE_LIMIT_RETRIES = 2
+RETRY_AFTER_MIN_S = 0.5
+RETRY_AFTER_MAX_S = 8.0
+RATE_LIMIT_BACKOFF_BASE_S = 2.0
+RATE_LIMIT_JITTER_MAX_S = 0.75
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 # Deliberately conservative rates used only when a paid model omits usage.cost.
 _FALLBACK_INPUT_USD_PER_TOKEN = Decimal("1.00") / Decimal(1_000_000)
 _FALLBACK_OUTPUT_USD_PER_TOKEN = Decimal("3.00") / Decimal(1_000_000)
 _FALLBACK_MIN_COST_USD = Decimal("0.0001")
 StatusCallback = Callable[[str, int], Awaitable[None] | None]
+SleepFn = Callable[[float], Awaitable[None]]
 LedgerStatus = Literal["SUCCEEDED", "RETRIED", "FAILED", "CANCELLED", "BUDGET_BLOCKED"]
 
 
@@ -198,6 +206,7 @@ class _SingleHttpOutcome:
     tokens_out: int = 0
     cost_usd: float = 0.0
     latency_ms: int = 0
+    retry_after_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -404,22 +413,50 @@ def _extract_usage(
 
 
 def _sanitize_error_detail(text: str) -> str:
-    """Redact secrets first, then truncate, so no partial key survives the cut."""
-    return redact_secrets(text)[:MAX_ERROR_DETAIL_CHARS]
+    """Redact secrets first, then flatten to one line and truncate.
+
+    Truncating first could leave part of a key that no longer matches any pattern.
+    """
+    single_line = " ".join(sanitize_text_for_db(redact_secrets(text)).split())
+    return single_line[:MAX_ERROR_DETAIL_CHARS]
 
 
 def _extract_http_error_detail(response: httpx.Response) -> str:
+    """Return OpenRouter's reason, including the upstream provider's when it is given."""
     try:
         payload = response.json()
     except (ValueError, RecursionError):
-        return _sanitize_error_detail(response.text.strip())
+        return _sanitize_error_detail(response.text)
 
     if isinstance(payload, Mapping) and payload.get("error") is not None:
         err = payload["error"]
-        if isinstance(err, Mapping):
-            return _sanitize_error_detail(str(err.get("message") or err))
-        return _sanitize_error_detail(str(err))
+        if not isinstance(err, Mapping):
+            return _sanitize_error_detail(str(err))
+        detail = str(err.get("message") or err)
+        metadata = err.get("metadata")
+        upstream = metadata.get("raw") if isinstance(metadata, Mapping) else None
+        if upstream:
+            detail = f"{detail} (upstream: {upstream})"
+        return _sanitize_error_detail(detail)
     return _sanitize_error_detail(json.dumps(payload, ensure_ascii=False))
+
+
+def _parse_retry_after(response: httpx.Response) -> float | None:
+    """Return a positive numeric ``Retry-After`` in seconds, or None when unusable."""
+    try:
+        seconds = float(response.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
+
+
+def _rate_limit_wait_s(retry_index: int, retry_after_s: float | None) -> float:
+    """Seconds to wait before primary retry ``retry_index`` (0-based) after an HTTP 429."""
+    if retry_after_s is not None:
+        return min(max(retry_after_s, RETRY_AFTER_MIN_S), RETRY_AFTER_MAX_S)
+    # Jitter keeps parallel Stage 1 agents from retrying in lockstep.
+    backoff_s: float = RATE_LIMIT_BACKOFF_BASE_S * 2**retry_index
+    return backoff_s + random.uniform(0.0, RATE_LIMIT_JITTER_MAX_S)
 
 
 def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
@@ -489,6 +526,7 @@ class OpenRouterClient:
         advocate_temperature: float = 0.3,
         judge_temperature: float = 0.1,
         paid_call_reservation_usd: float = DEFAULT_PAID_CALL_RESERVATION_USD,
+        sleep_fn: SleepFn = asyncio.sleep,
     ) -> None:
         if not math.isfinite(paid_call_reservation_usd) or paid_call_reservation_usd < 0:
             raise OpenRouterConfigError(
@@ -520,6 +558,7 @@ class OpenRouterClient:
         self.advocate_temperature = advocate_temperature
         self.judge_temperature = judge_temperature
         self.paid_call_reservation_usd = paid_call_reservation_usd
+        self._sleep = sleep_fn
         self._budget_lock = asyncio.Lock()
         self._reservations: dict[int, _Reservation] = {}
         self._reservation_ids = count(1)
@@ -799,6 +838,15 @@ class OpenRouterClient:
         if response.status_code != 200:
             detail = _extract_http_error_detail(response)
             detail_suffix = f": {detail}" if detail else ""
+            retry_after_s: float | None = None
+            if response.status_code == 429:
+                retry_after_s = _parse_retry_after(response)
+                logger.warning(
+                    "OpenRouter HTTP 429 for role=%s model=%s; reason: %s",
+                    role_id,
+                    model_id,
+                    detail or "none given",
+                )
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterTransportError(
@@ -809,6 +857,7 @@ class OpenRouterClient:
                 ),
                 retryable=response.status_code in RETRYABLE_STATUS_CODES,
                 latency_ms=latency_ms,
+                retry_after_s=retry_after_s,
             )
 
         try:
@@ -907,7 +956,12 @@ class OpenRouterClient:
     ) -> tuple[RawLLMResponse, bool, int, _CallTicket]:
         """Call the primary model, then the fallback once on a retryable failure.
 
-        Failed calls are settled here. A successful call is returned with its unsettled
+        An HTTP 429 on the primary is first retried on the primary, after a short wait, up
+        to ``MAX_PRIMARY_RATE_LIMIT_RETRIES`` times. Other retryable failures go straight
+        to the fallback, which gets a single attempt.
+
+        Failed calls are settled here, always before any wait, so no reservation or
+        database session is held while sleeping. A successful call is returned with its unsettled
         ticket: the caller owns it and must settle it once validation finishes.
         """
         if not self._api_key and self._transport is None:
@@ -917,7 +971,7 @@ class OpenRouterClient:
             )
 
         async def _dispatch(
-            model_id: str, *, is_fallback: bool
+            model_id: str, *, is_fallback: bool, http_attempts: int
         ) -> tuple[_SingleHttpOutcome, _CallTicket, bool]:
             ticket, alert = await self._reserve_call_budget(
                 run_id=run_id,
@@ -934,7 +988,7 @@ class OpenRouterClient:
                     timeout_s=timeout_s,
                     max_tokens=max_tokens,
                     fallback_used=is_fallback,
-                    http_attempts=2 if is_fallback else 1,
+                    http_attempts=http_attempts,
                     reasoning_effort=model_selection.reasoning_effort,
                 )
             except BaseException as exc:
@@ -943,62 +997,66 @@ class OpenRouterClient:
             ticket.apply(outcome)
             return outcome, ticket, alert
 
-        primary, primary_ticket, alert_triggered = await _dispatch(
-            model_selection.primary, is_fallback=False
-        )
-        if primary.raw is not None:
-            return primary.raw, alert_triggered, primary.latency_ms, primary_ticket
-
-        primary_error = primary.error or OpenRouterResponseError(
-            "Missing error details for failed primary OpenRouter attempt.",
-            error_code="INTERNAL_ERROR",
-        )
-        if not primary.retryable:
-            self._settle_call(primary_ticket, "FAILED", primary_error.error_code)
-            raise _AttemptFailure(
-                primary_error,
-                model_id=primary.model_id,
-                tokens_in=primary.tokens_in,
-                tokens_out=primary.tokens_out,
-                cost_usd=primary.cost_usd,
-                total_latency_ms=primary.latency_ms,
-                budget_alert_triggered=alert_triggered,
+        outcomes: list[_SingleHttpOutcome] = []
+        alert_triggered = False
+        rate_limit_retries = 0
+        is_fallback = False
+        while True:
+            outcome, ticket, alert = await _dispatch(
+                model_selection.fallback if is_fallback else model_selection.primary,
+                is_fallback=is_fallback,
+                http_attempts=len(outcomes) + 1,
             )
+            outcomes.append(outcome)
+            alert_triggered = alert_triggered or alert
+            total_latency_ms = sum(o.latency_ms for o in outcomes)
+            if outcome.raw is not None:
+                return outcome.raw, alert_triggered, total_latency_ms, ticket
 
-        logger.warning(
-            "Primary model %s failed with retryable error [%s] for role=%s; "
-            "retrying once on fallback %s.",
-            model_selection.primary,
-            primary_error.error_code,
-            role_id,
-            model_selection.fallback,
-        )
-        self._settle_call(primary_ticket, "RETRIED", primary_error.error_code)
+            error = outcome.error or OpenRouterResponseError(
+                "Missing error details for failed OpenRouter attempt.",
+                error_code="INTERNAL_ERROR",
+            )
+            if is_fallback or not outcome.retryable:
+                self._settle_call(ticket, "FAILED", error.error_code)
+                raise _AttemptFailure(
+                    error,
+                    model_id=outcome.model_id,
+                    tokens_in=sum(o.tokens_in for o in outcomes),
+                    tokens_out=sum(o.tokens_out for o in outcomes),
+                    cost_usd=float(sum(Decimal(str(o.cost_usd)) for o in outcomes)),
+                    total_latency_ms=total_latency_ms,
+                    budget_alert_triggered=alert_triggered,
+                )
+            self._settle_call(ticket, "RETRIED", error.error_code)
 
-        fallback, fallback_ticket, fallback_alert = await _dispatch(
-            model_selection.fallback, is_fallback=True
-        )
-        alert_triggered = alert_triggered or fallback_alert
-        combined_latency_ms = primary.latency_ms + fallback.latency_ms
-        if fallback.raw is not None:
-            return fallback.raw, alert_triggered, combined_latency_ms, fallback_ticket
+            if (
+                error.error_code == "HTTP_429"
+                and rate_limit_retries < MAX_PRIMARY_RATE_LIMIT_RETRIES
+            ):
+                wait_s = _rate_limit_wait_s(rate_limit_retries, outcome.retry_after_s)
+                rate_limit_retries += 1
+                logger.warning(
+                    "Primary model %s is rate limited for role=%s; waiting %.2fs before "
+                    "retry %d/%d.",
+                    model_selection.primary,
+                    role_id,
+                    wait_s,
+                    rate_limit_retries,
+                    MAX_PRIMARY_RATE_LIMIT_RETRIES,
+                )
+                await self._sleep(wait_s)
+                continue
 
-        fallback_error = fallback.error or OpenRouterResponseError(
-            "Missing error details for failed fallback OpenRouter attempt.",
-            error_code="INTERNAL_ERROR",
-        )
-        self._settle_call(fallback_ticket, "FAILED", fallback_error.error_code)
-        raise _AttemptFailure(
-            fallback_error,
-            model_id=fallback.model_id,
-            tokens_in=primary.tokens_in + fallback.tokens_in,
-            tokens_out=primary.tokens_out + fallback.tokens_out,
-            cost_usd=float(
-                Decimal(str(primary.cost_usd)) + Decimal(str(fallback.cost_usd))
-            ),
-            total_latency_ms=combined_latency_ms,
-            budget_alert_triggered=alert_triggered,
-        )
+            logger.warning(
+                "Primary model %s failed with retryable error [%s] for role=%s; "
+                "retrying once on fallback %s.",
+                model_selection.primary,
+                error.error_code,
+                role_id,
+                model_selection.fallback,
+            )
+            is_fallback = True
 
     async def chat_completion(
         self,

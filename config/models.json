@@ -2,10 +2,11 @@
   "presets": {
     "free": {
       "label": "Free Tier",
-      "description": "Zero-cost OpenRouter :free models with dynamic openrouter/free rotation fallback (50 req/day without card).",
+      "description": "Stage 1 single-model baseline: all 7 roles run on z-ai/glm-5.3:free at low reasoning effort, separated only by their isolated role profiles. Zero cost, with openrouter/free rotation fallback (50 req/day without card).",
       "advocate": {
-        "primary": "nvidia/nemotron-3.5-super-vl:free",
-        "fallback": "openrouter/free"
+        "primary": "z-ai/glm-5.3:free",
+        "fallback": "openrouter/free",
+        "reasoning_effort": "low"
       },
       "judge": {
         "primary": "z-ai/glm-5.3:free",
@@ -13,8 +14,9 @@
         "reasoning_effort": "low"
       },
       "gate_b_auditor": {
-        "primary": "nvidia/nemotron-3.5-super-vl:free",
-        "fallback": "openrouter/free"
+        "primary": "z-ai/glm-5.3:free",
+        "fallback": "openrouter/free",
+        "reasoning_effort": "low"
       },
       "role_overrides": {}
     },

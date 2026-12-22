@@ -41,7 +41,7 @@
   - Added minimal `CLAUDE.md` loading `@AGENTS.md` without duplicating rules.
   - Backfilled Turn 3.5 SHA `9c5946a` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
 
-- [x] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Branch `turn-4-orchestrator-api`, verified — pending commit)*
+- [x] **Turn 4 — 2-Stage Orchestrator, FastAPI Backend & SSE Streaming** *(Commit `557b5c5`, merge `55fbda7`)*
   - `src/core/orchestrator.py` (parallel Stage 1 Advocates → strict Gate A barrier → parallel Stage 2 Judges; loud failure persistence; single-agent retry preserving `simulate_failure_role`; bounded `RunEventBus`; zero DB sessions across `await`).
   - `src/core/analytics.py` (pure `BudgetMetrics`, `Decimal`-summed costs, `LatencyDistribution` with `min`/`median`/`p95`/`max` and no `mean_ms`, excluding `BUDGET_BLOCKED`).
   - `"free"` preset in `config/models.json` (`ADR-006`, `reasoning_effort: "low"` for `z-ai/glm-5.3:free`, judge `max_tokens=8192`, `openrouter/free` fallback, actual returned `model` capture, optional `OPENROUTER_BASE_URL` override, `OpenRouterClient.aclose()`, and `on_status` callback).
@@ -49,6 +49,11 @@
   - `tests/test_failure_modes.py` (12 offline mocked async tests covering happy path, Stage 1 barrier, `simulate_failure_role`, pre-run/mid-run budget caps, prompt/SQLi safety, SSE streaming, human judgment validation, and rate limiting; `57 passed, 2 warnings`).
   - Backfilled Turn 3.6 SHA `c0cd650` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
   - Critic hardening pass: fixed audit findings B1–B5 and I1–I10 (interrupted-run recovery, budget reservations, strict 1-to-1 ledger, input limits, SSE cleanup); `119 passed`, zero warnings.
+
+- [x] **Turn 4.1 — Free Preset Fix & HTTP 429 Backoff** *(Branch `fix/free-preset-glm`)*
+  - Moved all `"free"` roles to `z-ai/glm-5.3:free` at `low` reasoning effort after live testing (`ADR-006` amendment).
+  - Added bounded 429 backoff on the primary model before fallback, with redacted reason logging; `136 passed`, zero warnings; live smoke passed.
+  - Backfilled Turn 4 SHAs `557b5c5` / `55fbda7`.
 
 - [ ] **Turn 5 — Frontend UI Strictly Matching `DESIGN_SPEC.md`** *(Branch `turn-5-frontend-ui` — Co-evolution polish before Checkpoint)*
   - `src/static/index.html` + `src/static/app.js` served by FastAPI (strict `textContent`/escaping against XSS).

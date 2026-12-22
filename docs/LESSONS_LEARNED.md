@@ -46,3 +46,6 @@ Generalizable rules distilled from Turns 1–4 of **The Tribunal**. Read this do
 
 15. **Prove a regression test fails without its fix.**
     Revert or mutate each fix in a scratch copy and confirm a test catches it. A test that accepts either outcome, or asserts current behaviour, confirms the bug instead of catching it.
+
+16. **Test free and reasoning models on real prompts before locking them as defaults.**
+    A model can exist in the catalog and accept every parameter, yet spend its output budget on hidden reasoning or miss the deadline. Measure latency, reasoning tokens, and validator results with the production prompt, token cap, and timeout.

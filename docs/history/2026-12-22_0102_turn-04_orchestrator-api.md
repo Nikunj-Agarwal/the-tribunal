@@ -3,7 +3,7 @@
 - **Turn:** 04
 - **Timestamp (IST):** 2026-12-22 01:02 IST (`+05:30`)
 - **Branch:** `turn-4-orchestrator-api`
-- **Commit SHA:** `PENDING` *(uncommitted working tree; Critic audit completed and hardening applied, awaiting user approval to commit)*
+- **Commit SHA:** `557b5c5` (merge `55fbda7`)
 - **Note:** Sections 1–5 record the original 01:02 build. The addendum at the end supersedes them where they differ.
 
 ## 1. Functional completeness

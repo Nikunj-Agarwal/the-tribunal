@@ -74,13 +74,13 @@ def test_models_config_presets_and_budget() -> None:
     )
     assert set(cfg.presets.keys()) == {"free", "economy", "frontier_judges"}
     free_preset = cfg.presets["free"]
-    assert free_preset.advocate.primary == "nvidia/nemotron-3.5-super-vl:free"
-    assert free_preset.advocate.fallback == "openrouter/free"
-    assert free_preset.judge.primary == "z-ai/glm-5.3:free"
-    assert free_preset.judge.fallback == "openrouter/free"
-    assert free_preset.judge.reasoning_effort == "low"
-    assert free_preset.gate_b_auditor.primary == "nvidia/nemotron-3.5-super-vl:free"
-    assert free_preset.gate_b_auditor.fallback == "openrouter/free"
+    for selection in (free_preset.advocate, free_preset.judge, free_preset.gate_b_auditor):
+        assert selection.primary == "z-ai/glm-5.3:free"
+        assert selection.fallback == "openrouter/free"
+        assert selection.reasoning_effort == "low"
+    for paid_preset in (cfg.presets["economy"], cfg.presets["frontier_judges"]):
+        assert paid_preset.advocate.reasoning_effort is None
+        assert paid_preset.judge.reasoning_effort is None
     assert cfg.budget.max_run_cost_usd == 0.15
     assert cfg.budget.daily_system_cap_usd == 1.00
     assert cfg.budget.lifetime_system_cap_usd == 4.00

@@ -34,7 +34,24 @@
 
 ## ADR-006: Zero-Cost OpenRouter Free-Tier Default & Base URL Override
 - **Date:** 2026-12-22
-- **Status:** Accepted
+- **Status:** Accepted; free-preset model choice amended the same day (see the amendment below)
 - **Decision:** Add a `"free"` preset in `config/models.json` using OpenRouter `:free` models (`nvidia/nemotron-3.5-super-vl:free` for Advocates and Gate B Auditor, `z-ai/glm-5.3:free` with `reasoning_effort: "low"` for Judges) with dynamic `openrouter/free` rotation fallback; raise the default judge `max_tokens` ceiling to `8192` while keeping advocate and Gate B ceilings at `4096`; record the actual returned `model` slug from HTTP 200 payloads in `ledger_entries`; and add an optional `OPENROUTER_BASE_URL` environment variable override normalized to `/chat/completions`.
 - **Why:** Enables zero-cost development, testing, and grading without requiring a credit card (up to 50 requests/day on OpenRouter free tier). Dynamic `openrouter/free` fallback absorbs transient rate limits or provider unavailability on specific `:free` slugs, and capturing the returned `model` field preserves accurate unit economics and audit provenance when routing resolves dynamically. Setting `reasoning_effort: "low"` alongside `max_tokens=8192` prevents reasoning-model responses on `z-ai/glm-5.3:free` from exhausting output budgets before emitting valid JSON. Supporting `OPENROUTER_BASE_URL` allows seamless targeting of OpenAI-compatible local or proxy endpoints while rejecting invalid URL schemes loudly (`INVALID_BASE_URL`).
 - **Trade-off:** Free-tier OpenRouter endpoints carry lower daily quotas (50 req/day without a card), higher latency variance, and occasional dynamic model substitution via `openrouter/free`, which reduces run-to-run model homogeneity compared to paid `"economy"` or `"frontier_judges"` presets.
+- **Amendment (2026-12-22, Turn 4.1):** All three `"free"` selections (Advocates, Judges, Gate B Auditor) now use `z-ai/glm-5.3:free` with `reasoning_effort: "low"` and the `openrouter/free` fallback. This makes `"free"` the Stage 1 single-model baseline: roles differ only by their isolated profiles.
+- **Evidence:** The first live smoke call timed out at 45s on both `nvidia/nemotron-3.5-super-vl:free` and `openrouter/free`. One call per model with the real `jon_snow` prompt, `max_tokens=4096`, `reasoning_effort: "low"`, and a 90s limit then gave:
+
+  | Model | HTTP | Latency | Completion tokens | Reasoning tokens | Gate A |
+  | --- | --- | --- | --- | --- | --- |
+  | `nvidia/nemotron-3.5-super-vl:free` | 200 | 56.6s | 4096 (truncated) | 3832 | FAIL (`INVALID_JSON`, `finish=length`) |
+  | `google/gemma-4-26b-a4b-it:free` | 429 | 0.8s | - | - | Not reached (upstream rate limit) |
+  | `google/gemma-4-31b-it:free` | 429 | 0.8s | - | - | Not reached (upstream rate limit) |
+  | `z-ai/glm-5.3:free` | 200 | 12.9s | 728 | 0 | PASS |
+
+  Nemotron spent 94% of its output budget on reasoning, so a longer timeout alone would not have fixed it. These calls bypassed the app client to capture reasoning tokens, so they have no ledger rows.
+- **First live smoke after the change (before the 429 policy below):** FAILED. `z-ai/glm-5.3:free` returned HTTP 429 after 1.3s, then `openrouter/free` timed out at 45s, its second timeout in two attempts. GLM fits the token and time budget, but its free capacity is not reliable.
+- **Amendment trade-off:** Agreement between judges on this preset may reflect one shared model, so cross-model comparison waits for Turn 6's `diverse_panel`. The evidence is one call per model, and seven-role concurrency on the free tier is not yet tested.
+- **Amendment (2026-12-22, HTTP 429 policy):** A 429 on the primary model is retried on the primary up to 2 times before the fallback. The wait is a positive numeric `Retry-After` clamped to 0.5–8s, otherwise 2s then 4s plus up to 0.75s of jitter. Other retryable failures still fall back at once, and the fallback gets one attempt. The client logs OpenRouter's redacted reason at `WARNING`.
+- **Why wait on 429 only:** A 429 is refused in about a second and often clears quickly, so waiting is cheaper than moving to a slower model. A timeout has already used the full deadline.
+- **Live smoke with this policy (15:09 IST):** PASSED. `z-ai/glm-5.3:free` returned 429 twice, the client waited 5s each time as `Retry-After` asked, and the third call passed Gate A in 11.8s (2107 tokens in, 721 out, $0, 3 ledger rows). The logged reason was "temporarily rate-limited upstream", so the limit was shared provider capacity, not this account's quota.
+- **429 policy trade-off:** One Gate A attempt can now send up to 4 requests (3 primary, 1 fallback) and add up to 16s of waiting. Retries cannot help when the account's daily free quota is exhausted, and they may use up more of it.
