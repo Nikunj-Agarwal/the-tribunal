@@ -68,6 +68,7 @@
   GLM cost each attempt 3 calls and about 15 seconds before `openrouter/free` was tried.
 - **What this does not fix:** All 6 failed `openrouter/free` requests were for Daenerys, so that run ended `FAILED_STAGE_1` and no judge ran. The longer timeout can help only the 2 timeouts. An empty HTTP 200 reply still fails the agent at once, without trying the fallback, and needs **Retry Agent**.
 - **Trade-off:** `openrouter/free` picks a model per call, so `"free"` is no longer the single-model baseline from Turn 4.1, and two agents in one run may use different models. The ledger records which model answered.
+- **Amendment (2026-12-22, empty-reply retry):** An empty HTTP 200 reply from the primary is now retried once on the primary, then fails loudly. It never moves to the fallback: `openrouter/free` can pick a different model on the next call, while GLM was refusing every request. The rule applies to every preset and to Gate B. The trade-off is one more request from the daily quota, and on a paid preset a second billed call.
 
 ## ADR-007: Self-Hosted Frontend Assets and Reasoning-First Judge Columns
 - **Date:** 2026-12-22

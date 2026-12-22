@@ -43,14 +43,14 @@ A valid Charge Sheet JSON object must contain:
 - Agents: `jon_snow` (defense), `tyrion_lannister` (defense), `daenerys_targaryen` (prosecution), `grey_worm` (prosecution).
 - Permitted input: `charge_sheet` + that advocate's own versioned role file (`assets/roles/advocates/<id>.v1.json`) ONLY.
 - Concurrency: Run all 4 concurrently via `asyncio.gather(..., return_exceptions=True)`.
-- Timeout: 45s per call. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
+- Timeout: 45s per call by default. A preset may override any stage's timeout with an optional `timeout_s` in `config/models.json`; `free` sets 75s for advocates, 75s for judges, and 60s for Gate B, and the paid presets keep the defaults. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
 - **Stage 1 Barrier Rule:** Stage 2 starts ONLY if all 4 advocates reach `status = "PASSED"`. If >= 1 advocate ends in `status = "FAILED"`, the run stops with `run_status = "FAILED_STAGE_1"`, persists all completed + failed cards, and exposes `POST /api/runs/{run_id}/retry/{role_id}`.
 
 ### Stage 2: Judges (Parallel Fan-Out)
 - Agents: `judge_a_kant`, `judge_b_mill`, `judge_c_arendt`.
 - Permitted input: `charge_sheet` + all 4 verified `AdvocateBrief` objects (wrapped in XML tags `<brief advocate="..." side="...">`) + that judge's own versioned role file (`assets/roles/judges/<id>.v1.json`) ONLY.
 - Zero peer leakage: No judge payload may contain any other judge's role text, deliberation, or ruling.
-- Concurrency: Run all 3 concurrently. Timeout: 60s per call. Max retries: 2.
+- Concurrency: Run all 3 concurrently. Timeout: 60s per call by default (75s on `free`). Max retries: 2.
 - **Stage 2 Partial Failure Rule:** Because judges are independent, if 1 judge ends in `FAILED` while peers succeed, set `run_status = "PARTIAL_FAILURE"`. Persist and display the succeeded verdicts alongside a loud `FAILED` card for the failed judge, with a per-judge retry action.
 - **Gate B Audits:** When Gate B is on, audits start only after every judge in the current Stage 2 pass has settled, so they never compete with those judges for budget or rate limits. Two limits are known. Audit spend counts toward the run cap, so a later judge retry in the same run can be refused with `BUDGET_EXCEEDED`. Concurrent runs share the daily and lifetime caps, so one run's audits can cause another run's agents to be refused. The run shows `RUNNING_GATE_B` until they finish, then takes the status its agents already earned. `FAILED_STAGE_1` runs no audits until a retry clears Stage 1.
 - **Budget Failure Precedence:** If any agent in either stage fails with `BUDGET_EXCEEDED`, set `run_status = "BUDGET_EXCEEDED"` instead of `FAILED_STAGE_1` or `PARTIAL_FAILURE`. Rulings and briefs that already passed stay readable.
@@ -88,7 +88,7 @@ A valid Charge Sheet JSON object must contain:
 - Permitted input: the Charge Sheet, that one output, and that role's own criteria from its asset file. The auditor never receives peer outputs, the agent's prompt or retry history, `blind_spots`, or the agent's model name.
 - Answers six binary checks per output: `fact_citation_fidelity`, `must_admit_present`, `must_not_respected`, `fair_opposition` (no strawman), `no_hindsight`, and `guesses_labeled`. For judges, the two role checks use the mandatory questions, framework, limits, and hard rules. Code computes the overall result from the six answers.
 - The result is stored as `gate_b_result` on that output and shown on its card as passed, flagged, or failed. A flag or a failed audit never changes a brief, a ruling, or the run status.
-- A failed audit (timeout, HTTP error, unusable reply, budget cap) is stored with `passed = false`, an `error_code`, and a redacted `error_message`. Audits have no repair loop; provider fallback and 429 waits still apply. Timeout: 30s per call.
+- A failed audit (timeout, HTTP error, unusable reply, budget cap) is stored with `passed = false`, an `error_code`, and a redacted `error_message`. Audits have no repair loop; provider fallback and 429 waits still apply. Timeout: 30s per call by default (60s on `free`).
 - A failed audit is permanent in Turn 6. There is no re-audit action, a judge retry audits only outputs with no stored audit result, and retrying a `PASSED` agent returns `409`.
 - Known limit: judge audits do not include the briefs, so they cannot check whether a judge misquoted an advocate.
 

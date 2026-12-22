@@ -90,8 +90,9 @@
   - [x] Deployed to Railway with Neon PostgreSQL.
   - **Still open on the live site:** a complete run through all 3 judges, a custom charge sheet, a simulated Judge B failure, and reload persistence of a Human Judgment.
 
-- [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Branch `turn-8-final-polish`)*
+- [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Commit `0008f9e`, merge `96d7e5a`)*
   - `free` preset: `openrouter/free` first, `z-ai/glm-5.3:free` as the fallback, with per-preset timeouts of 75s / 75s / 60s (`ADR-006` addendum). The first live run had 27 of 27 GLM calls refused.
   - `README.md`: live URL, live stack, and a quick verification guide. `257 passed`, zero warnings.
   - Backfilled Turn 7b SHAs `affbf67` / `f2a6485`.
+  - **Follow-up** *(Branch `fix/empty-reply-retry`)*: an empty HTTP 200 reply is retried once on the primary model; `261 passed`.
   - **Not done:** a live run with the new settings, a fresh-clone setup check, and a final Git tag.
