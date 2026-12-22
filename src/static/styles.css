@@ -477,6 +477,13 @@ summary {
   color: var(--passed);
 }
 
+/* Amber: a Gate B flag is a warning about quality, not a failure. */
+.gate-badge.is-flagged {
+  background: var(--warning-surface);
+  border-color: var(--warning-ink);
+  color: var(--warning-ink);
+}
+
 .status-badge.is-active {
   border-color: var(--link);
   color: var(--link);
@@ -756,6 +763,24 @@ summary {
 
 .gate {
   margin-bottom: 0.4rem;
+}
+
+.gate > p {
+  margin-top: 0.35rem;
+  font-size: 0.875rem;
+}
+
+.check-list {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.check-list .check-name {
+  margin-left: 0.4rem;
+  font-weight: 700;
 }
 
 .provenance {

@@ -55,6 +55,7 @@
 - **Why wait on 429 only:** A 429 is refused in about a second and often clears quickly, so waiting is cheaper than moving to a slower model. A timeout has already used the full deadline.
 - **Live smoke with this policy (15:09 IST):** PASSED. `z-ai/glm-5.3:free` returned 429 twice, the client waited 5s each time as `Retry-After` asked, and the third call passed Gate A in 11.8s (2107 tokens in, 721 out, $0, 3 ledger rows). The logged reason was "temporarily rate-limited upstream", so the limit was shared provider capacity, not this account's quota.
 - **429 policy trade-off:** One Gate A attempt can now send up to 4 requests (3 primary, 1 fallback) and add up to 16s of waiting. Retries cannot help when the account's daily free quota is exhausted, and they may use up more of it.
+- **Amendment (2026-12-22, Turn 6):** The same 0–0.75s jitter is now added to a parsed `Retry-After`, after the clamp, so the longest single wait is 8.75s. Without it, agents throttled together received the same header and retried at the same moment.
 
 ## ADR-007: Self-Hosted Frontend Assets and Reasoning-First Judge Columns
 - **Date:** 2026-12-22
@@ -65,3 +66,17 @@
 - **Why all 7 roles:** An advocate failure exercises the Gate A barrier and Stage 2 unlock, which a judge failure cannot.
 - **Related rules:** Every verdict badge has one neutral style, because colouring labels would act as a visual tally. Red is reserved for failures and exceeded caps.
 - **Trade-off:** Verdicts sit further down the page, and the CSS is maintained by hand. FastAPI's `/docs` page still loads CDN assets, so Turn 7 must exempt or disable it under a strict CSP.
+
+## ADR-008: Gate B Runs After the Judges, and a Seven-Vendor Panel
+- **Date:** 2026-12-22
+- **Status:** Accepted
+- **Decision (Gate B):** Audit every passed output in parallel after Stage 2, one call each, with no repair loop. Store the result on the audited output and never let it change a verdict or the run status. Bill audits as `role_id = "<role_id>:gate_b"` with `role_version = "gate-b-v1.0"`. Reserve $0.005 per paid audit instead of $0.02.
+- **Why after Stage 2:** Audits and judges share the run cap and the provider's rate limits. Running audits earlier or alongside could cost a judge its ruling. Audits therefore never compete with judges in the same Stage 2 pass.
+- **Known limits:** Audit spend stays on the run cap, so a later judge retry in the same run can be refused with `BUDGET_EXCEEDED`. Concurrent runs share the daily and lifetime caps, so one run's audits can cause another run's agents to be refused. The Turn 6 Decay Audit reproduced both with mocked calls.
+- **Why a suffixed role ID:** The ledger stays one row per call with no schema change, agent rows stay free of audit cost, and run totals still include it. No role ID contains `:`.
+- **Why a smaller reservation:** Seven audits at $0.02 would reserve $0.14 of the $0.15 run cap, so most would be refused after a normal paid run.
+- **Why the role's criteria are included:** Role fidelity cannot be judged without them. They come from the asset file. `blind_spots` stay out.
+- **Decision (panel):** Add a `diverse_panel` preset with one model per role from seven vendors, same-vendor fallbacks, and a DeepSeek auditor that matches none of them. `free` stays the default.
+- **Why:** On `free` and `economy` all judges share one model, so their agreement may come from the model. Seven vendors remove that explanation.
+- **Parameter check:** Before setting `reasoning_effort: "low"`, OpenRouter's public catalog was read for each model that uses it. All 16 panel models declare `reasoning` and `response_format`, and none that lists its effort levels excludes `low`. Jon Snow's planned fallback, `mistralai/mistral-large-4-0`, accepts only `high` or `none`, so it was replaced with `mistralai/mistral-5-nano`.
+- **Trade-off:** Gate B doubles the minimum calls of a run from 7 to 14, which matters on a 50-request daily quota. Judge audits do not include the briefs, so they cannot catch a misquoted advocate. On `free` and `economy` the auditor is the same model as every agent, and on `frontier_judges` it is the same model as the advocates. The panel has not been run live.

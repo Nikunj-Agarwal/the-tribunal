@@ -28,6 +28,15 @@ from src.core.gate_a import (
     parse_and_validate_advocate,
     parse_and_validate_judge,
 )
+from src.core.gate_b import (
+    GATE_B_VERSION,
+    GateBResult,
+    build_gate_b_advocate_messages,
+    build_gate_b_judge_messages,
+    gate_b_failure,
+    gate_b_ledger_role_id,
+    parse_gate_b_reply,
+)
 from src.core.logging import get_logger, redact_secrets
 from src.core.schemas import (
     AdvocateBrief,
@@ -55,6 +64,8 @@ DEFAULT_ADVOCATE_MAX_TOKENS = 4096
 DEFAULT_JUDGE_MAX_TOKENS = 8192
 DEFAULT_GATE_B_MAX_TOKENS = 4096
 DEFAULT_PAID_CALL_RESERVATION_USD = 0.02
+# Audits use a cheap model, so a full-size reservation would block most of a parallel round.
+DEFAULT_GATE_B_CALL_RESERVATION_USD = 0.005
 FREE_ROUTER_MODEL_ID = "openrouter/free"
 MAX_MODEL_ID_LENGTH = 128
 MAX_ERROR_DETAIL_CHARS = 300
@@ -65,7 +76,8 @@ RETRY_AFTER_MAX_S = 8.0
 RATE_LIMIT_BACKOFF_BASE_S = 2.0
 RATE_LIMIT_JITTER_MAX_S = 0.75
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
-# Deliberately conservative rates used only when a paid model omits usage.cost.
+# Flat rates used only when a paid model omits usage.cost. Some configured models charge
+# more than this, so the estimate can be too low for them.
 _FALLBACK_INPUT_USD_PER_TOKEN = Decimal("1.00") / Decimal(1_000_000)
 _FALLBACK_OUTPUT_USD_PER_TOKEN = Decimal("3.00") / Decimal(1_000_000)
 _FALLBACK_MIN_COST_USD = Decimal("0.0001")
@@ -96,6 +108,16 @@ class BudgetExceededError(OpenRouterError):
         self.summary = summary
         self.exceeded_caps = (
             exceeded_caps if exceeded_caps is not None else summary.exceeded_caps
+        )
+
+
+class CallLimitReachedError(OpenRouterError):
+    """Raised before dispatch once ``max_http_calls`` requests have been sent."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(
+            f"The limit of {limit} HTTP calls for this client is used up; no request was sent.",
+            error_code="CALL_LIMIT_REACHED",
         )
 
 
@@ -211,7 +233,7 @@ class _SingleHttpOutcome:
 
 @dataclass(frozen=True)
 class _Reservation:
-    """Worst-case cost held against budget caps while one HTTP call is in flight."""
+    """Estimated cost held against budget caps while one HTTP call is in flight."""
 
     run_id: str | None
     amount_usd: Decimal
@@ -352,7 +374,7 @@ def _coerce_non_negative_int(value: Any, *, default: int = 0) -> int:
 
 
 def _estimate_missing_cost(model_id: str, tokens_in: int, tokens_out: int) -> float:
-    """Conservatively price a call whose provider reported no usable ``usage.cost``."""
+    """Price a call at flat rates when its provider reported no usable ``usage.cost``."""
     if is_free_model(model_id) or tokens_in + tokens_out <= 0:
         return 0.0
     estimate = (
@@ -452,11 +474,14 @@ def _parse_retry_after(response: httpx.Response) -> float | None:
 
 def _rate_limit_wait_s(retry_index: int, retry_after_s: float | None) -> float:
     """Seconds to wait before primary retry ``retry_index`` (0-based) after an HTTP 429."""
-    if retry_after_s is not None:
-        return min(max(retry_after_s, RETRY_AFTER_MIN_S), RETRY_AFTER_MAX_S)
-    # Jitter keeps parallel Stage 1 agents from retrying in lockstep.
-    backoff_s: float = RATE_LIMIT_BACKOFF_BASE_S * 2**retry_index
-    return backoff_s + random.uniform(0.0, RATE_LIMIT_JITTER_MAX_S)
+    base_s: float = (
+        min(max(retry_after_s, RETRY_AFTER_MIN_S), RETRY_AFTER_MAX_S)
+        if retry_after_s is not None
+        else RATE_LIMIT_BACKOFF_BASE_S * 2**retry_index
+    )
+    # Jitter keeps parallel agents from retrying in lockstep. It is added after the clamp,
+    # otherwise agents told to wait longer than the maximum would still move together.
+    return base_s + random.uniform(0.0, RATE_LIMIT_JITTER_MAX_S)
 
 
 def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
@@ -526,12 +551,22 @@ class OpenRouterClient:
         advocate_temperature: float = 0.3,
         judge_temperature: float = 0.1,
         paid_call_reservation_usd: float = DEFAULT_PAID_CALL_RESERVATION_USD,
+        gate_b_call_reservation_usd: float = DEFAULT_GATE_B_CALL_RESERVATION_USD,
+        max_http_calls: int | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
     ) -> None:
-        if not math.isfinite(paid_call_reservation_usd) or paid_call_reservation_usd < 0:
+        for name, amount in (
+            ("paid_call_reservation_usd", paid_call_reservation_usd),
+            ("gate_b_call_reservation_usd", gate_b_call_reservation_usd),
+        ):
+            if not math.isfinite(amount) or amount < 0:
+                raise OpenRouterConfigError(
+                    f"{name} must be a finite amount >= 0.",
+                    error_code="INVALID_RESERVATION_CONFIG",
+                )
+        if max_http_calls is not None and max_http_calls < 1:
             raise OpenRouterConfigError(
-                "paid_call_reservation_usd must be a finite amount >= 0.",
-                error_code="INVALID_RESERVATION_CONFIG",
+                "max_http_calls must be >= 1.", error_code="INVALID_CALL_LIMIT"
             )
         self._session_factory = session_factory
         self._session = session
@@ -558,6 +593,10 @@ class OpenRouterClient:
         self.advocate_temperature = advocate_temperature
         self.judge_temperature = judge_temperature
         self.paid_call_reservation_usd = paid_call_reservation_usd
+        self.gate_b_call_reservation_usd = gate_b_call_reservation_usd
+        self.max_http_calls = max_http_calls
+        self.http_calls_dispatched = 0
+        self.http_calls_refused = 0
         self._sleep = sleep_fn
         self._budget_lock = asyncio.Lock()
         self._reservations: dict[int, _Reservation] = {}
@@ -637,13 +676,10 @@ class OpenRouterClient:
         role_id: str,
         role_version: str,
         model_id: str,
+        reservation_usd: float,
     ) -> tuple[_CallTicket, bool]:
-        """Atomically check every cap and hold this call's worst-case cost until settled."""
-        amount_usd = (
-            Decimal(0)
-            if is_free_model(model_id)
-            else Decimal(str(self.paid_call_reservation_usd))
-        )
+        """Atomically check every cap and hold this call's estimated cost until settled."""
+        amount_usd = Decimal(0) if is_free_model(model_id) else Decimal(str(reservation_usd))
 
         def _inspect(db_session: Session) -> tuple[SpendSummary, tuple[str, ...]]:
             summary = get_spend_summary(
@@ -667,8 +703,15 @@ class OpenRouterClient:
             return summary, exceeded
 
         async with self._budget_lock:
+            if (
+                self.max_http_calls is not None
+                and self.http_calls_dispatched >= self.max_http_calls
+            ):
+                self.http_calls_refused += 1
+                raise CallLimitReachedError(self.max_http_calls)
             summary, exceeded_caps = self._with_db_session(_inspect)
             if not exceeded_caps:
+                self.http_calls_dispatched += 1
                 reservation_id = next(self._reservation_ids)
                 self._reservations[reservation_id] = _Reservation(run_id, amount_usd)
 
@@ -953,6 +996,7 @@ class OpenRouterClient:
         timeout_s: float,
         max_tokens: int,
         run_id: str | None,
+        reservation_usd: float | None = None,
     ) -> tuple[RawLLMResponse, bool, int, _CallTicket]:
         """Call the primary model, then the fallback once on a retryable failure.
 
@@ -978,6 +1022,9 @@ class OpenRouterClient:
                 role_id=role_id,
                 role_version=role_version,
                 model_id=model_id,
+                reservation_usd=(
+                    self.paid_call_reservation_usd if reservation_usd is None else reservation_usd
+                ),
             )
             try:
                 outcome = await self._send_single_http_request(
@@ -1337,3 +1384,82 @@ class OpenRouterClient:
             ),
             on_status=on_status,
         )
+
+    async def audit_advocate(
+        self,
+        charge_sheet: ChargeSheet,
+        role: AdvocateRole,
+        brief: AdvocateBrief,
+        *,
+        preset_name: str,
+        run_id: str | None = None,
+    ) -> GateBResult:
+        """Run the Gate B semantic audit on one Advocate's verified brief."""
+        return await self._call_gate_b(
+            messages=build_gate_b_advocate_messages(charge_sheet, role, brief),
+            role_id=role.role_id,
+            preset_name=preset_name,
+            run_id=run_id,
+        )
+
+    async def audit_judge(
+        self,
+        charge_sheet: ChargeSheet,
+        role: JudgeRole,
+        ruling: JudgeRuling,
+        *,
+        preset_name: str,
+        run_id: str | None = None,
+    ) -> GateBResult:
+        """Run the Gate B semantic audit on one Judge's verified ruling."""
+        return await self._call_gate_b(
+            messages=build_gate_b_judge_messages(charge_sheet, role, ruling),
+            role_id=role.role_id,
+            preset_name=preset_name,
+            run_id=run_id,
+        )
+
+    async def _call_gate_b(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        role_id: str,
+        preset_name: str,
+        run_id: str | None,
+    ) -> GateBResult:
+        """Audit once, returning every client error as a loud result instead of raising.
+
+        The suffixed ledger ID also resolves the model, so an agent's ``role_overrides``
+        entry can never make that agent's own model its auditor.
+        """
+        ledger_role_id = gate_b_ledger_role_id(role_id)
+        selection = resolve_model_selection(
+            self.models_config, preset_name, "gate_b_auditor", ledger_role_id
+        )
+        try:
+            raw, _, _, ticket = await self._execute_with_fallback(
+                messages=messages,
+                model_selection=selection,
+                role_id=ledger_role_id,
+                role_version=GATE_B_VERSION,
+                temperature=0.0,
+                timeout_s=self.gate_b_timeout_s,
+                max_tokens=self._resolve_max_tokens("gate_b_auditor"),
+                run_id=run_id,
+                reservation_usd=self.gate_b_call_reservation_usd,
+            )
+        except _AttemptFailure as failure:
+            return gate_b_failure(failure.model_id, failure.cause.error_code, str(failure.cause))
+        except OpenRouterError as exc:
+            return gate_b_failure(selection.primary, exc.error_code, str(exc))
+
+        try:
+            result = parse_gate_b_reply(raw.content, raw.model_id)
+        except BaseException as exc:
+            # The call is already billed, so its row must exist whatever happens here.
+            self._settle_interrupted_call(ticket, exc)
+            raise
+        self._settle_call(
+            ticket, "SUCCEEDED" if result.error_code is None else "FAILED", result.error_code
+        )
+        return result

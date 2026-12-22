@@ -55,21 +55,35 @@
   - Added bounded 429 backoff on the primary model before fallback, with redacted reason logging; `136 passed`, zero warnings; live smoke passed.
   - Backfilled Turn 4 SHAs `557b5c5` / `55fbda7`.
 
-- [x] **Turn 5 — Single-Origin Frontend UI** *(Branch `turn-5-frontend-ui`)*
+- [x] **Turn 5 — Single-Origin Frontend UI** *(Commit `b58e19d`, merge `43c0126`)*
   - `src/static/index.html`, `styles.css`, `app.js`, and `favicon.svg`, served from `/static` with no build step and no external assets (`ADR-007`).
   - Case summary and editor, live 2-stage SSE tracker with the Gate A barrier, **Protocol** (3 equal unmerged judge columns, 2x2 advocate grid, Human Judgment) and **Budget** (per-agent usage, `min`/`median`/`p95`/`max`, per-call latency bars, raw ledger) views, retry buttons, isolation proofs, JSON downloads, and the run archive.
   - `tests/test_frontend_ui.py` (33 contract and security scans); `169 passed`, zero warnings. Browser-tested against an offline stub under a strict CSP.
   - Backfilled Turn 4.1 SHAs `7a28941` / `bcf8f8d`.
 
-- [ ] **Turn 6 — Gate B Semantic Auditor, Whole-Codebase Decay Audit & Model Benchmarks** *(Branch `turn-6-gate-b-audit-bench`)*
-  - `src/core/gate_b.py` (isolated cheap model checking `must_admit`, `must_not`, subtle hindsight, guess labeling).
-  - `evals/eval_order_bias.py` (defense-first vs. prosecution-first judge flip-rate check).
-  - `evals/eval_models.py` comparing `economy`, `frontier_judges`, and Stage 3 **`diverse_panel`** (rolled out `1 → 2 → 7` runs) on competence, latency distribution (`min`/`median`/`p95`/`max`), and cost → documented in `docs/BENCHMARK.md`.
-  - **Whole-Codebase Decay Audit:** Independent read-only Critic pass over the full codebase checking invariants, stale code/docs, security bounds, and test soundness against `SPEC.md` and `docs/COORDINATION_DESIGN.md`.
+- [x] **Turn 6 — Gate B Semantic Auditor, `diverse_panel` & Benchmark Harness** *(Branch `turn-6-gate-b-benchmarks`)*
+  - `src/core/gate_b.py`: six isolated semantic checks per passed output, run after the judges, never blocking (`ADR-008`).
+  - `diverse_panel` preset: seven vendors plus a separate auditor (stage 3 of the 1 → 2 → 7 model ladder).
+  - 429 jitter now also applies to `Retry-After` waits.
+  - `src/scripts/run_benchmarks.py`: `order-bias` and `presets` experiments with `--dry-run` and `--max-calls`. `218 passed`, zero warnings.
+  - `docs/BENCHMARK.md`: the one live `free` run was partial (12 calls, 9 x HTTP 429, 1 verdict). Order bias and all paid presets are still **not measured**.
+  - Backfilled Turn 5 SHAs `b58e19d` / `43c0126`.
+  - **Whole-Codebase Decay Audit (done before merge):** a read-only Critic pass returned `FIX_FIRST`. Its 7 fixes and 4 small cleanups are applied; the deferred items are listed under Turn 7.
 
 - [ ] **Turn 7 — Security Hardening, Rate Limiting & Live Render Deployment** *(Branch `turn-7-security-render-deploy`)*
   - IP rate limiting (`10 runs/hour/IP`), secret/header audit, CORS/XSS check on rendered LLM text (strict `textContent`/escaping), and parameterized SQLAlchemy ORM audit.
   - `render.yaml` / `Dockerfile` + deploy to Render Free Web Service + Render Free PostgreSQL.
+  - **Deferred from the Turn 6 Decay Audit:**
+    - [ ] Default Gate B to off on `free`. A fully throttled run made 56 mocked calls against a quota of 50 a day.
+    - [ ] Start with `--host 0.0.0.0 --port $PORT`, so Render can reach the server.
+    - [ ] Reject NUL (`\u0000`) in `ChargeSheet` text. SQLite accepts it, but PostgreSQL refuses it.
+    - [ ] Make startup recovery skip recently updated runs, so an overlapping deploy cannot fail a live run.
+    - [ ] Set a database `connect_timeout`, and compute spend with SQL `SUM` instead of loading every ledger row.
+    - [ ] Measure the real proxy hop count on Render and set `TRUSTED_PROXY_HOPS`. At `0`, visitors may share one rate limit.
+    - [ ] Send a strict CSP, disable `/docs` (it loads a CDN), and set `Cache-Control` on `/static`.
+    - [ ] Record the reservation cost, not `$0`, for a paid call that times out.
+    - [ ] Use per-model fallback prices when a paid model omits `usage.cost`.
+    - [ ] Verify the Protocol and Budget JSON downloads as real files in a browser.
   - End-to-end live verification in incognito browser (canonical run, custom charge sheet, simulated Judge B failure, `protocol` + `budget` inspection, reload persistence).
 
 - [ ] **Turn 8 — Audience-Scoped `README.md` & Final Audit** *(Branch `turn-8-readme-final-audit`)*

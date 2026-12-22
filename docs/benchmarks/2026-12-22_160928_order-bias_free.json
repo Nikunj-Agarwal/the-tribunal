@@ -1,0 +1,337 @@
+{
+  "experiment": "order-bias",
+  "header": {
+    "is_measurement": true,
+    "generated_at_ist": "2026-12-22T16:12:53+05:30",
+    "max_calls": 12,
+    "http_calls_dispatched": 12,
+    "stopped_early": "CALL_LIMIT_REACHED: The limit of 12 HTTP calls for this client is used up; no request was sent."
+  },
+  "preset": "free",
+  "repeats": 1,
+  "fixture_id": "trb-js-001_briefs",
+  "fixture_version": "v1.0",
+  "fixture_sha256": "af60bb70e24156d8879d196c3803bf7291d66e8db5e2b69c6ef962dcd887fbfb",
+  "case_sha256": "f21e2511415cb6e64b4845aaec30e25048d97d444f7f71ccfb3b66863bf56c96",
+  "interpretation": "One trial per judge and order. A changed or unchanged verdict cannot be told apart from ordinary run-to-run variation, so this is not evidence for or against order bias.",
+  "pairs": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "canonical_verdict": "NOT JUSTIFIED",
+      "reversed_verdict": null,
+      "outcome": "INCOMPLETE",
+      "note": "No verdict for: reversed."
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "canonical_verdict": null,
+      "reversed_verdict": null,
+      "outcome": "INCOMPLETE",
+      "note": "No verdict for: canonical, reversed."
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "canonical_verdict": null,
+      "reversed_verdict": null,
+      "outcome": "INCOMPLETE",
+      "note": "No verdict for: canonical, reversed."
+    }
+  ],
+  "trials": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "attempt_count": 1,
+      "latency_ms": 46026,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "status": "FAILED",
+      "verdict": null,
+      "model_id": "openrouter/free",
+      "attempt_count": 1,
+      "latency_ms": 62774,
+      "error_code": "OPENROUTER_TIMEOUT",
+      "error_message": "OpenRouter request timed out after 60.0s for model openrouter/free:"
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "status": "FAILED",
+      "verdict": null,
+      "model_id": "openrouter/free",
+      "attempt_count": 1,
+      "latency_ms": 62761,
+      "error_code": "OPENROUTER_TIMEOUT",
+      "error_message": "OpenRouter request timed out after 60.0s for model openrouter/free:"
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "status": "FAILED",
+      "verdict": null,
+      "model_id": null,
+      "attempt_count": 0,
+      "latency_ms": null,
+      "error_code": "CALL_LIMIT_REACHED",
+      "error_message": "The limit of 12 HTTP calls for this client is used up; no request was sent."
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "status": "NOT_RUN",
+      "verdict": null,
+      "model_id": null,
+      "attempt_count": 0,
+      "latency_ms": null,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "status": "NOT_RUN",
+      "verdict": null,
+      "model_id": null,
+      "attempt_count": 0,
+      "latency_ms": null,
+      "error_code": null,
+      "error_message": null
+    }
+  ],
+  "latency": {
+    "latencies_ms": [
+      778,
+      816,
+      816,
+      850,
+      870,
+      922,
+      985,
+      1167,
+      1973,
+      42387,
+      59997,
+      60000
+    ],
+    "min_ms": 778,
+    "median_ms": 953.5,
+    "p95_ms": 59998.35,
+    "max_ms": 60000
+  },
+  "calls": [
+    {
+      "ledger_id": 8,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 1973,
+      "created_at": "2026-12-22T10:39:30.936056Z"
+    },
+    {
+      "ledger_id": 9,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 850,
+      "created_at": "2026-12-22T10:39:37.134485Z"
+    },
+    {
+      "ledger_id": 10,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 816,
+      "created_at": "2026-12-22T10:39:43.467635Z"
+    },
+    {
+      "ledger_id": 11,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_a_kant",
+      "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4564,
+      "tokens_out": 3922,
+      "cost_usd": 0.0,
+      "latency_ms": 42387,
+      "created_at": "2026-12-22T10:40:25.857885Z"
+    },
+    {
+      "ledger_id": 16,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_b_mill",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 1167,
+      "created_at": "2026-12-22T10:41:40.798452Z"
+    },
+    {
+      "ledger_id": 17,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_b_mill",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 778,
+      "created_at": "2026-12-22T10:41:47.238363Z"
+    },
+    {
+      "ledger_id": 18,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_b_mill",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 816,
+      "created_at": "2026-12-22T10:41:53.497420Z"
+    },
+    {
+      "ledger_id": 19,
+      "run_id": "84fc5cd0-b7d2-498a-b38f-e0a7175ac7cd",
+      "role_id": "judge_b_mill",
+      "model_id": "openrouter/free",
+      "status": "FAILED",
+      "error_code": "OPENROUTER_TIMEOUT",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 60000,
+      "created_at": "2026-12-22T10:42:53.500211Z"
+    },
+    {
+      "ledger_id": 12,
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 922,
+      "created_at": "2026-12-22T10:40:26.786525Z"
+    },
+    {
+      "ledger_id": 13,
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 870,
+      "created_at": "2026-12-22T10:40:33.275964Z"
+    },
+    {
+      "ledger_id": 14,
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "role_id": "judge_a_kant",
+      "model_id": "z-ai/glm-5.3:free",
+      "status": "RETRIED",
+      "error_code": "HTTP_429",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 985,
+      "created_at": "2026-12-22T10:40:39.625757Z"
+    },
+    {
+      "ledger_id": 15,
+      "run_id": "89602042-b23a-40fb-a73e-ef0921338a5f",
+      "role_id": "judge_a_kant",
+      "model_id": "openrouter/free",
+      "status": "FAILED",
+      "error_code": "OPENROUTER_TIMEOUT",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 59997,
+      "created_at": "2026-12-22T10:41:39.625004Z"
+    }
+  ]
+}

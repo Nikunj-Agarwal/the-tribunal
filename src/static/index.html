@@ -71,10 +71,19 @@
 
             <div class="field">
               <label class="check-label" for="gate-b-toggle">
-                <input id="gate-b-toggle" type="checkbox" checked />
-                <span>Gate B</span>
+                <input
+                  id="gate-b-toggle"
+                  type="checkbox"
+                  aria-describedby="gate-b-help"
+                  checked
+                />
+                <span>Gate B semantic audit</span>
               </label>
-              <p class="muted">Stored for Turn 6 semantic audit. It does not run yet.</p>
+              <p id="gate-b-help" class="muted">
+                After the judges finish, a separate call (on most presets it uses the same model
+                as some or all agents) checks each passed output on its own. It adds up to 7
+                model calls, more if a call is retried, and never changes a verdict.
+              </p>
             </div>
 
             <div class="field">

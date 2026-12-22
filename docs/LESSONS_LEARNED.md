@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–5 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–6 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
@@ -52,3 +52,18 @@ Generalizable rules distilled from Turns 1–5 of **The Tribunal**. Read this do
 
 17. **Close `EventSource` yourself, and test the page with the server killed.**
     Browsers reconnect after a normal end of stream, so a finished run would be polled forever. Close the stream on the terminal event, take over reconnection on errors, and say at once that updates have stopped. Static tests cannot catch a page that keeps showing "running" while the server is gone.
+
+18. **Add jitter after clamping a wait, not before.**
+    Clients that hit the clamp all land on the same value, so jitter added earlier is cut off. Jitter server-supplied waits such as `Retry-After` too, because clients throttled together receive the same header.
+
+19. **Size a call limit from the worst case per trial, not from the number of trials.**
+    One trial on a throttled primary costs 4 requests: 3 refusals and 1 fallback. A 12-call limit covered 3 of 6 planned rulings, and the live run ended without one complete pair.
+
+20. **Check accepted parameter values, not only parameter names.**
+    A catalog can list `reasoning` for a model that rejects `low`. Read the allowed values before setting one, or the first paid call may fail with HTTP 400.
+
+21. **Decide the required outcome before starting optional work.**
+    Fix the run status first, then run audits that can write only to their own column. A timeout, crash, or budget stop in the optional step then cannot change a finished result.
+
+22. **State the scope of every "never", then test just outside it.**
+    "Audits never take a judge's budget" held within one Stage 2 pass, but failed for a later retry and for a second run sharing the daily cap. Check retries, concurrent runs, and crash windows before writing an absolute claim.

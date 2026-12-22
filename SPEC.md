@@ -52,10 +52,11 @@ A valid Charge Sheet JSON object must contain:
 - Zero peer leakage: No judge payload may contain any other judge's role text, deliberation, or ruling.
 - Concurrency: Run all 3 concurrently. Timeout: 60s per call. Max retries: 2.
 - **Stage 2 Partial Failure Rule:** Because judges are independent, if 1 judge ends in `FAILED` while peers succeed, set `run_status = "PARTIAL_FAILURE"`. Persist and display the succeeded verdicts alongside a loud `FAILED` card for the failed judge, with a per-judge retry action.
+- **Gate B Audits:** When Gate B is on, audits start only after every judge in the current Stage 2 pass has settled, so they never compete with those judges for budget or rate limits. Two limits are known. Audit spend counts toward the run cap, so a later judge retry in the same run can be refused with `BUDGET_EXCEEDED`. Concurrent runs share the daily and lifetime caps, so one run's audits can cause another run's agents to be refused. The run shows `RUNNING_GATE_B` until they finish, then takes the status its agents already earned. `FAILED_STAGE_1` runs no audits until a retry clears Stage 1.
 - **Budget Failure Precedence:** If any agent in either stage fails with `BUDGET_EXCEEDED`, set `run_status = "BUDGET_EXCEEDED"` instead of `FAILED_STAGE_1` or `PARTIAL_FAILURE`. Rulings and briefs that already passed stay readable.
 
 ### Interrupted Runs & Deployment
-- A run cut off by shutdown or a crash is finalized as `FAILED_STAGE_1` (Stage 1 incomplete) or `PARTIAL_FAILURE`, with its unfinished agents `FAILED` (`error_code = "INTERRUPTED"`) and retryable. Judges that never started stay `QUEUED` behind the Stage 1 barrier. Startup applies the same rule to runs left behind by a hard crash.
+- A run cut off by shutdown or a crash is finalized as `FAILED_STAGE_1` (Stage 1 incomplete) or `PARTIAL_FAILURE`, or as `BUDGET_EXCEEDED` if an agent had already failed with that code, with its unfinished agents `FAILED` (`error_code = "INTERRUPTED"`) and retryable. Judges that never started stay `QUEUED` behind the Stage 1 barrier. If only Gate B audits were unfinished, those audits are recorded as `INTERRUPTED` and the run keeps the status its agents earned. Startup applies the same rule to runs left behind by a hard crash.
 - Active tasks, SSE subscribers, budget reservations, and rate limits live in process memory, so deploy exactly one worker: `uvicorn src.api.app:app --workers 1 --timeout-graceful-shutdown 10`. The graceful timeout matters because open SSE streams would otherwise hold up shutdown.
 
 ## 4. Required Output Schemas & Gate A (Deterministic Code Validators)
@@ -69,7 +70,7 @@ A valid Charge Sheet JSON object must contain:
 
 ### JudgeRuling Schema & Gate A Rules
 - `question_analysis`: list answering each mandatory question from the judge's profile (generated *before* the verdict to force structured deliberation).
-- `verdict`: **strictly** one of `charge_sheet.allowed_verdicts` (`"JUSTIFIED"` or `"NOT JUSTIFIED"`), nothing else.
+- `verdict`: **strictly** one of the 2–10 labels in `charge_sheet.allowed_verdicts` (`"JUSTIFIED"` or `"NOT JUSTIFIED"` for `TRB-JS-001`), nothing else.
 - `main_principle`: non-empty string naming the governing principle from the judge's profile.
 - `reasons`: list of **>= 2** `GroundedPoint` objects citing valid `F#` IDs from the Charge Sheet.
 - `strongest_objection`: non-empty string.
@@ -83,20 +84,25 @@ A valid Charge Sheet JSON object must contain:
 
 ## 5. Gate B (Optional Isolated Semantic Auditor)
 - Toggleable per run (default: ON for canonical runs, configurable in UI).
-- Uses an isolated cheap model call (`deepseek/deepseek-v4.1-flash-1214`) that never sees agent internals.
-- Evaluates a fixed binary checklist per output: (a) required `must_admit` concessions present, (b) `must_not` prohibitions respected, (c) zero subtle hindsight leakage, (d) guesses explicitly labeled.
-- Gate B produces an auditable `audit_report` attached to each output (non-blocking warning badge if a soft concession is missed; visible in the Audit Drawer).
+- Uses one isolated call per output that passed Gate A, to the preset's `gate_b_auditor` in `config/models.json`.
+- Permitted input: the Charge Sheet, that one output, and that role's own criteria from its asset file. The auditor never receives peer outputs, the agent's prompt or retry history, `blind_spots`, or the agent's model name.
+- Answers six binary checks per output: `fact_citation_fidelity`, `must_admit_present`, `must_not_respected`, `fair_opposition` (no strawman), `no_hindsight`, and `guesses_labeled`. For judges, the two role checks use the mandatory questions, framework, limits, and hard rules. Code computes the overall result from the six answers.
+- The result is stored as `gate_b_result` on that output and shown on its card as passed, flagged, or failed. A flag or a failed audit never changes a brief, a ruling, or the run status.
+- A failed audit (timeout, HTTP error, unusable reply, budget cap) is stored with `passed = false`, an `error_code`, and a redacted `error_message`. Audits have no repair loop; provider fallback and 429 waits still apply. Timeout: 30s per call.
+- A failed audit is permanent in Turn 6. There is no re-audit action, a judge retry audits only outputs with no stored audit result, and retrying a `PASSED` agent returns `409`.
+- Known limit: judge audits do not include the briefs, so they cannot check whether a judge misquoted an advocate.
 
 ## 6. Financial Management & Abuse Protection
+- Gate B calls are logged under `role_id = "<role_id>:gate_b"`, so agent totals exclude audit cost and run totals include it.
 - Every OpenRouter call logs exact `usage.cost` (from OpenRouter Usage Accounting) into `ledger_entries`.
-- When a paid model omits `usage.cost`, the ledger records a conservative token-based estimate ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. `:free` models and `openrouter/free` record `0.0`.
-- Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"` and `"frontier_judges"` are paid.
-- Each paid call reserves $0.02 (`paid_call_reservation_usd`) against every cap until its ledger row commits, so parallel agents cannot all pass the same check. A call that costs more than its reservation can still overshoot a cap by the difference.
+- When a paid model omits `usage.cost`, the ledger records a token-based estimate at flat rates ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. Some configured models charge more than these rates, so the estimate can be too low; per-model rates are planned for Turn 7. `:free` models and `openrouter/free` record `0.0`.
+- Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"`, `"frontier_judges"`, and `"diverse_panel"` (7 vendors, ADR-008) are paid.
+- Each paid call reserves $0.02 (`paid_call_reservation_usd`) against every cap until its ledger row commits (Gate B audits reserve $0.005, `gate_b_call_reservation_usd`), so parallel agents cannot all pass the same check. A call that costs more than its reservation can still overshoot a cap by the difference.
 - Hard ceilings in `config/models.json`:
   - `max_run_cost_usd`: `0.15`
   - `daily_system_cap_usd`: `1.00`
   - `lifetime_system_cap_usd`: `4.00`
-- Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new paid runs with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
+- Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new runs and retries on every preset, including `free`, with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
 - Rate limit: Max `10` new runs and `20` agent retries per IP per hour on public deployment. Behind proxies the client IP is read from the right of `X-Forwarded-For` using `TRUSTED_PROXY_HOPS`.
 - Testing hook: A clearly labeled `"Failure-mode test"` dropdown in the UI (and `simulate_failure_role` optional API field) forces a controlled failure of any one of the 7 roles so any reviewer can verify loud failure handling and single-agent retry without breaking API keys.
 
@@ -105,8 +111,8 @@ A valid Charge Sheet JSON object must contain:
 - `GET /api/cases/canonical` — Returns `TRB-JS-001`.
 - `GET /api/models` — Returns active presets & budget status from `config/models.json` + ledger totals.
 - `GET /api/runs` — Lists past runs (newest first).
-- `POST /api/runs` — Validates Charge Sheet, checks rate limit & budget, creates run, starts async background execution, returns `{ "run_id": "..." }`.
+- `POST /api/runs` — Validates Charge Sheet, checks rate limit & budget, creates run, starts async background execution, returns `{ "run_id": "...", "status": "QUEUED" }`.
 - `GET /api/runs/{run_id}` — Returns full run state (Charge Sheet, 4 advocate cards, 3 judge cards, Gate A/B reports, ledger entries, human verdict).
-- `GET /api/runs/{run_id}/stream` — Server-Sent Events (SSE) stream pushing live state transitions (`QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, `FAILED`).
+- `GET /api/runs/{run_id}/stream` — Server-Sent Events (SSE) stream pushing live state transitions (`QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, `FAILED`), run status changes, and one `gate_b_result` event per finished audit.
 - `POST /api/runs/{run_id}/retry/{role_id}` — Retries a single failed advocate (and unlocks Stage 2 if all 4 pass) or a single failed judge. Also accepts an agent left unfinished once the run is terminal. Returns `429` when rate limited and `402` when a system cap is spent.
 - `POST /api/runs/{run_id}/human-judgment` — Saves the human user's own verdict and rationale for that run. Returns `409` unless the run is `COMPLETED`, `PARTIAL_FAILURE`, or `BUDGET_EXCEEDED`.

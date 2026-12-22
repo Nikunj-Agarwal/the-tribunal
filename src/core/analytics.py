@@ -10,20 +10,30 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER
+from src.core.gate_b import audited_role_id, gate_b_ledger_role_id, gate_b_outcome
 from src.core.schemas import StrictBaseModel
 
 if TYPE_CHECKING:
     from src.db.models import AgentOutputRecord, LedgerEntryRecord
 
-_ADVOCATE_SET: frozenset[str] = frozenset(ADVOCATE_ORDER)
 _JUDGE_SET: frozenset[str] = frozenset(JUDGE_ORDER)
+_GATE_B_ORDER: tuple[str, ...] = tuple(
+    gate_b_ledger_role_id(role_id) for role_id in (*ADVOCATE_ORDER, *JUDGE_ORDER)
+)
+_DISPLAY_ORDER: tuple[str, ...] = (*ADVOCATE_ORDER, *JUDGE_ORDER, *_GATE_B_ORDER)
+
+BudgetStage = Literal["advocate", "judge", "gate_b"]
 
 
 class AgentBudgetBreakdown(StrictBaseModel):
-    """Aggregated token, cost, latency, and outcome metrics for one role in a run."""
+    """Aggregated token, cost, latency, and outcome metrics for one role in a run.
+
+    Gate B audits are billed under ``<role_id>:gate_b``, so they get their own entries and
+    never inflate the audited agent's figures.
+    """
 
     role_id: str
-    stage: Literal["advocate", "judge"]
+    stage: BudgetStage
     model_id: str
     tokens_in: int
     tokens_out: int
@@ -77,7 +87,7 @@ class _RoleLedgerAccumulator:
     tokens_out: int = 0
     cost_dec: Decimal = Decimal("0")
     latency_ms: int = 0
-    entry_count: int = 0
+    dispatched_count: int = 0
     latest_key: tuple[datetime, int] | None = None
     latest_model_id: str = ""
     latest_status: str = ""
@@ -129,7 +139,9 @@ def compute_latency_distribution(
 def _resolve_stage(
     role_id: str,
     output: AgentOutputRecord | None,
-) -> Literal["advocate", "judge"]:
+) -> BudgetStage:
+    if audited_role_id(role_id) is not None:
+        return "gate_b"
     if output is not None:
         if output.stage == "judge":
             return "judge"
@@ -170,7 +182,8 @@ def compute_budget_metrics(
         acc.tokens_out += entry.tokens_out
         acc.cost_dec += cost_dec
         acc.latency_ms += entry.latency_ms
-        acc.entry_count += 1
+        if entry.status != "BUDGET_BLOCKED":
+            acc.dispatched_count += 1
 
         entry_key = (entry.created_at, entry.id)
         if acc.latest_key is None or entry_key >= acc.latest_key:
@@ -196,15 +209,9 @@ def compute_budget_metrics(
         )
 
     all_role_ids = set(outputs_by_role) | set(accumulators)
-    ordered_role_ids = (
-        [role_id for role_id in ADVOCATE_ORDER if role_id in all_role_ids]
-        + [role_id for role_id in JUDGE_ORDER if role_id in all_role_ids]
-        + sorted(
-            role_id
-            for role_id in all_role_ids
-            if role_id not in _ADVOCATE_SET and role_id not in _JUDGE_SET
-        )
-    )
+    ordered_role_ids = [
+        role_id for role_id in _DISPLAY_ORDER if role_id in all_role_ids
+    ] + sorted(all_role_ids.difference(_DISPLAY_ORDER))
 
     per_agent: list[AgentBudgetBreakdown] = []
     for role_id in ordered_role_ids:
@@ -220,10 +227,14 @@ def compute_budget_metrics(
             if output is not None
             else (acc.latest_status if acc is not None else "")
         )
+        audited_id = audited_role_id(role_id)
+        audited = outputs_by_role.get(audited_id) if audited_id is not None else None
+        if audited is not None and audited.gate_b_result_json is not None:
+            outcome = gate_b_outcome(audited.gate_b_result_json)
         attempt_count = (
             output.attempt_count
             if output is not None
-            else (acc.entry_count if acc is not None else 0)
+            else (acc.dispatched_count if acc is not None else 0)
         )
         per_agent.append(
             AgentBudgetBreakdown(
