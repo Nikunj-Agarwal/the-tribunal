@@ -4,6 +4,21 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 08 — 2026-12-22 21:57 IST — Live Free-Preset Fix and Submission Close-Out
+#### Added
+- Optional `timeout_s` on each model selection in `config/models.json` (above 0, at most 120). Without it, the 45/60/30s defaults apply, so paid presets are unchanged.
+- `README.md`: live URL, live stack, and a quick verification guide.
+- 4 tests and lesson 24.
+
+#### Changed
+- `free` preset: `openrouter/free` is now the primary and `z-ai/glm-5.3:free` the fallback, because the live site had 27 of 27 GLM calls refused with HTTP 429. Timeouts are 75s for Advocates and Judges and 60s for Gate B.
+- Tests that named the old `free` models now expect the new ones. No assertion was removed.
+- `ADR-002` and `ADR-006` amended with the live setup and evidence. Backfilled Turn 7b SHAs `affbf67` / `f2a6485`.
+
+#### Known limits
+- No live run has used the new settings yet. In the first live run, `openrouter/free` passed 3 of 9 requests.
+- An empty HTTP 200 reply still fails an agent at once, without trying the fallback.
+
 ### Turn 07b — 2026-12-22 21:11 IST — Container Image and Railway Config
 #### Added
 - `Dockerfile`: `python:3.12-slim`, non-root `appuser`, one worker, and `PORT` with a default of 8000.

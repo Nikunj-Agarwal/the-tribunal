@@ -2,12 +2,12 @@
 
 **Course:** Agentic Software Engineering (Plaksha University, Dec 2026)  
 **Repo:** `https://github.com/Nikunj-Agarwal/the-tribunal`  
-**Stack:** Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 (SQLite local / Render Postgres prod) · OpenRouter · Single-Origin HTML/CSS/JS  
+**Stack:** Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 (SQLite local / Neon PostgreSQL prod) · OpenRouter · Single-Origin HTML/CSS/JS  
 **Budget Guard:** $5.00 OpenRouter key → hard server cap at $4.00 lifetime / $1.00 daily / $0.15 per run  
 
 ## Milestones
 - **Checkpoint (22 Dec, 12:00 IST):** Public repo with `SPEC.md`, `DESIGN_SPEC.md`, `AGENTS.md`, `docs/DECISIONS.md`, `docs/AUDIT_TRAIL.md`, verified core engine + DB/OpenRouter ledger, and clean commit history.
-- **Final Submission (24 Dec, 23:59 IST):** Deployed live web app on Render + public repo with full audit trail, verification suite, and HR model benchmark.
+- **Final Submission (24 Dec, 23:59 IST):** Deployed live web app on Railway + public repo with full audit trail, verification suite, and HR model benchmark.
 
 ---
 
@@ -75,7 +75,7 @@
   - `render.yaml`: one free web service and one free PostgreSQL database.
   - `tests/test_security_and_deploy.py` (32 tests); `250 passed`, zero warnings.
   - Backfilled Turn 6 SHAs `dc39661` / `d679ce7`.
-  - **Turn 7b** *(Branch `turn-7b-docker-railway`)*: `Dockerfile`, `.dockerignore`, and `railway.json` for Railway, with SnapDeploy as the fallback; `253 passed`.
+  - **Turn 7b** *(Commit `affbf67`, merge `f2a6485`)*: `Dockerfile`, `.dockerignore`, and `railway.json` for Railway, with SnapDeploy as the fallback; `253 passed`.
   - **Deferred from the Turn 6 Decay Audit:**
     - [x] Default Gate B to off on `free` (UI only; the API default is unchanged). A fully throttled run made 56 mocked calls against a quota of 50 a day.
     - [x] Start with `--host 0.0.0.0 --port $PORT`, so Render can reach the server.
@@ -87,8 +87,11 @@
     - [ ] Record the reservation cost, not `$0`, for a paid call that times out.
     - [ ] Use per-model fallback prices when a paid model omits `usage.cost`.
     - [x] Verify the Protocol and Budget JSON downloads as real files in a browser.
-  - **Still open, needs the live site:** deploy to Railway or Render, then end-to-end live verification in incognito browser (canonical run, custom charge sheet, simulated Judge B failure, `protocol` + `budget` inspection, reload persistence).
+  - [x] Deployed to Railway with Neon PostgreSQL.
+  - **Still open on the live site:** a complete run through all 3 judges, a custom charge sheet, a simulated Judge B failure, and reload persistence of a Human Judgment.
 
-- [ ] **Turn 8 — Audience-Scoped `README.md` & Final Audit** *(Branch `turn-8-readme-final-audit`)*
-  - Concise `README.md` (named audience: course reviewer / engineer; live URL, architecture diagram, local setup, links to `SPEC.md`, `DESIGN_SPEC.md`, `docs/COORDINATION_DESIGN.md`, `docs/LESSONS_LEARNED.md`, `docs/DECISIONS.md`, `docs/AUDIT_TRAIL.md`, `docs/BENCHMARK.md`).
-  - Fresh-clone setup verification + final tag + **24 Dec 23:59 IST FINAL SUBMISSION**.
+- [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Branch `turn-8-final-polish`)*
+  - `free` preset: `openrouter/free` first, `z-ai/glm-5.3:free` as the fallback, with per-preset timeouts of 75s / 75s / 60s (`ADR-006` addendum). The first live run had 27 of 27 GLM calls refused.
+  - `README.md`: live URL, live stack, and a quick verification guide. `257 passed`, zero warnings.
+  - Backfilled Turn 7b SHAs `affbf67` / `f2a6485`.
+  - **Not done:** a live run with the new settings, a fresh-clone setup check, and a final Git tag.

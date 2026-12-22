@@ -74,10 +74,15 @@ def test_models_config_presets_and_budget() -> None:
     )
     assert set(cfg.presets.keys()) == {"free", "economy", "frontier_judges", "diverse_panel"}
     free_preset = cfg.presets["free"]
-    for selection in (free_preset.advocate, free_preset.judge, free_preset.gate_b_auditor):
-        assert selection.primary == "z-ai/glm-5.3:free"
-        assert selection.fallback == "openrouter/free"
+    for selection, timeout_s in (
+        (free_preset.advocate, 75),
+        (free_preset.judge, 75),
+        (free_preset.gate_b_auditor, 60),
+    ):
+        assert selection.primary == "openrouter/free"
+        assert selection.fallback == "z-ai/glm-5.3:free"
         assert selection.reasoning_effort == "low"
+        assert selection.timeout_s == timeout_s
     for paid_preset in (cfg.presets["economy"], cfg.presets["frontier_judges"]):
         assert paid_preset.advocate.reasoning_effort is None
         assert paid_preset.judge.reasoning_effort is None

@@ -360,7 +360,7 @@ class TribunalOrchestrator:
 
         Runs updated within ``stale_after_seconds`` are skipped, because during a deploy the
         old process may still be executing them. A live run is updated at least once per model
-        call, and no call may take longer than 60 seconds.
+        call, and no call may take longer than 120 seconds.
         """
         cutoff = _utcnow() - timedelta(seconds=stale_after_seconds)
         with session_scope(self._session_factory) as session:
