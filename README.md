@@ -9,7 +9,7 @@
 ## Prerequisites & Installation
 
 - **Python:** 3.12 (`.venv` recommended; verify the active interpreter launches cleanly before creating `.venv`).
-- **API Key (optional for offline verification):** An OpenRouter API key is only needed for the manual live smoke script.
+- **API Key (optional for offline verification):** An OpenRouter API key is needed only to run the Tribunal live or to use the smoke script.
 
 ```powershell
 # Windows (PowerShell)
@@ -31,14 +31,30 @@ Edit `.env` only when running live calls:
 - `OPENROUTER_API_KEY=` — required solely for live OpenRouter calls (never committed; `.env` is gitignored).
 - `DATABASE_URL=sqlite:///./data/tribunal.db` — default local SQLite store (`postgres://` / `postgresql://` URLs are normalized to `postgresql+psycopg://` for Render PostgreSQL).
 
-## How to Run & Verify (Current State — Turns 1–3.5 Complete)
+## Run the Web App
+
+```powershell
+# Windows (PowerShell)
+.venv\Scripts\python.exe -m uvicorn src.api.app:app --workers 1 --timeout-graceful-shutdown 10
+```
+
+```bash
+# macOS / Linux
+.venv/bin/python -m uvicorn src.api.app:app --workers 1 --timeout-graceful-shutdown 10
+```
+
+Open `http://127.0.0.1:8000`. Case `TRB-JS-001` is preloaded and the default `free` preset costs nothing. Use exactly one worker, because active runs are held in memory.
+
+Without an API key the page still loads, but every advocate fails with a message that `OPENROUTER_API_KEY` is missing. The **Failure-mode test** dropdown forces one agent to fail so you can check its error card and retry.
+
+## Verify
 
 All automated checks run offline with zero live API calls.
 
 | Check | Windows PowerShell | macOS / Linux |
 | --- | --- | --- |
 | Validate canonical case & role assets | `.venv\Scripts\python.exe -m src.scripts.validate_assets` | `.venv/bin/python -m src.scripts.validate_assets` |
-| Run offline test suite (41 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
+| Run offline test suite (169 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
 | Run type checker (`mypy --strict`) | `.venv\Scripts\python.exe -m mypy --strict src` | `.venv/bin/python -m mypy --strict src` |
 | Run linter (`ruff`) | `.venv\Scripts\python.exe -m ruff check src tests` | `.venv/bin/python -m ruff check src tests` |
 | Run staged secret & hygiene gate | `.venv\Scripts\python.exe -m src.scripts.pre_commit_check` | `.venv/bin/python -m src.scripts.pre_commit_check` |
@@ -48,9 +64,9 @@ All automated checks run offline with zero live API calls.
 
 ## Current Build Status
 
-- **Complete (Turns 1–3.5):** Specifications, canonical `TRB-JS-001` case and 7 versioned role assets, signature-enforced isolated context builders, deterministic Gate A validators, SQLAlchemy 2.0 append-only ledger & budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), async OpenRouter client with secret-redacting logging, `ruff` + pre-commit secret gate, and 41 offline tests.
-- **Upcoming:** Turn 4 adds the 2-stage FastAPI + SSE orchestrator (`turn-4-orchestrator-api`), Turn 5 builds the single-origin web UI, Turn 6 runs Gate B auditing, model benchmarks, and a whole-codebase decay audit, and Turn 7 deploys to Render.
-- **Status Note:** No web server or UI entrypoint exists yet—full milestones and sequence live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **Complete (Turns 1–5):** Specifications and versioned role assets, isolated context builders, Gate A validators, append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, and the single-origin web UI.
+- **Upcoming:** Turn 6 adds the Gate B semantic audit, model benchmarks, and a whole-codebase decay audit. Turn 7 hardens security and deploys to Render.
+- **Status Note:** The Gate B setting is saved with each run but does nothing yet. There is no public deployment. Milestones live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Project Navigation
 
@@ -60,8 +76,8 @@ All automated checks run offline with zero live API calls.
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | UI flow, information hierarchy, unmerged 3-column verdict layout, and failure states |
 | [`AGENTS.md`](AGENTS.md) | Repository invariants, working protocol, and mandatory verification gate |
 | [`docs/COORDINATION_DESIGN.md`](docs/COORDINATION_DESIGN.md) | 5-part pre-orchestration multi-agent workflow, isolation boundaries, and failure policy |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-005) |
-| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–3 |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-007) |
+| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–5 |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Turn-by-turn plan synced with Checkpoint and Final deadlines |
 | [`docs/AUDIT_TRAIL.md`](docs/AUDIT_TRAIL.md) | Master turn index linking specs, decisions, verification outputs, history, and commit SHAs |
 | [`CHANGELOG.md`](CHANGELOG.md) | Chronological release and turn-level change log (IST timestamps) |

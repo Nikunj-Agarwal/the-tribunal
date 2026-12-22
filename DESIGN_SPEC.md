@@ -5,7 +5,7 @@ Clarity over polish. Every screen must narrow the Gulf of Execution (make valid 
 
 ## 1. User Flow (Happy & Failure Paths)
 1. **Arrive:** User lands on the Case Setup view with `TRB-JS-001` preloaded and readable. A secondary tab allows editing the Charge Sheet or creating a custom Charge Sheet in the exact schema. A left/top archive drawer lists past runs.
-2. **Convene:** User optionally chooses Model Preset (`Economy` vs. `Frontier Judges`), toggles `Gate B Semantic Audit`, or enables the clearly labeled `Test Mode: Simulate Judge B Failure` switch, then clicks **Convene Tribunal**.
+2. **Convene:** User optionally chooses Model Preset (`Economy` vs. `Frontier Judges`), toggles `Gate B Semantic Audit`, or picks one of the 7 roles in the clearly labeled `Failure-mode test` dropdown, then clicks **Convene Tribunal**.
 3. **Live Progress (<1s acknowledgment):** View transitions immediately to the live 2-Stage Tribunal Board showing Stage 1 (4 Advocate status tiles) and Stage 2 (3 Judge status tiles, locked until Stage 1 barrier clears). Each tile shows live status (`QUEUED`, `RUNNING 4.2s`, `VALIDATING`, `RETRY 1/2`, `PASSED`, `FAILED`).
 4. **Protocol View (Completed):** Once Stage 2 finishes, the 3 Judge Verdicts occupy the primary viewport side by side. Advocate briefs sit below. Human Final Judgment and Audit/Cost Drawer sit at the bottom.
 5. **Failure Paths:**
@@ -20,7 +20,7 @@ Clarity over polish. Every screen must narrow the Gulf of Execution (make valid 
   - Column 2: **Judge B — Harm and Liberty** (Mill framework)
   - Column 3: **Judge C — Power and Responsibility** (Arendt framework)
   - **Strict Prohibition:** Zero summary box, zero "2–1 Majority" counter, zero combined recommendation.
-  - Each column shows, top to bottom: Verdict badge (`JUSTIFIED` / `NOT JUSTIFIED` or loud `FAILED`), Main Principle, Reasons with clickable `F1–F8` fact tags (hover/click highlights the exact agreed fact), Strongest Objection & Response, and The Flipping Doubt.
+  - Each column shows, top to bottom, in `JudgeRuling` field order: Question-by-Question Analysis, Verdict badge (`JUSTIFIED` / `NOT JUSTIFIED`), Main Principle, Reasons with clickable `F1–F8` fact tags (hover/click highlights the exact agreed fact), Strongest Objection & Response, and The Flipping Doubt. A failed judge shows a loud `FAILED` card instead.
 - **Next (Supporting Record):** The 4 Advocate Briefs in a balanced 2-column split (Defense: Jon Snow, Tyrion | Prosecution: Daenerys, Grey Worm). Each card shows Position + Closing (with word count badge e.g. `94 / 120 words`) by default, with one-click expand for the 3 Fact-Grounded Points, Strongest Point Against & Rebuttal, and Doubt.
 - **Last (Accountability & Engineering Provenance):**
   - **Your Final Judgment Panel:** Reminds the user that the Tribunal never decides for them; lets them select their own verdict and write a brief note saved to the run record.
@@ -29,7 +29,7 @@ Clarity over polish. Every screen must narrow the Gulf of Execution (make valid 
 ## 3. Interaction Model
 Only the controls required by the task:
 - Load `TRB-JS-001` / Edit or Create Custom Charge Sheet
-- Select Model Preset & Gate B toggle (+ optional `Simulate Judge B Failure` test switch)
+- Select Model Preset & Gate B toggle (+ optional `Failure-mode test` dropdown for any of the 7 roles)
 - Convene Tribunal
 - Retry Individual Failed Agent
 - Expand/Collapse Advocate Briefs & Inspect Agent Audit/Isolation Proof

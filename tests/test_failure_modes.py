@@ -1542,7 +1542,10 @@ async def test_basic_routes_ordering_and_input_validation_errors(
         assert home.status_code == 200
         assert "text/html" in home.headers["content-type"].lower()
         assert "<html" in home.text.lower()
-        assert "<script" not in home.text.lower()
+        # Scripts must stay external: one same-origin tag with an empty body.
+        scripts = re.findall(r"<script\b([^>]*)>(.*?)</script>", home.text, re.I | re.S)
+        assert scripts == [(' src="/static/app.js" defer', "")]
+        assert re.search(r"<[^>]*\son\w+\s*=", home.text, re.I) is None
 
         canonical = await http_client.get("/api/cases/canonical")
         assert canonical.status_code == 200

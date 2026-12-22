@@ -2,7 +2,7 @@
 
 **Course:** Agentic Software Engineering (Plaksha University, Dec 2026)  
 **Repo:** `https://github.com/Nikunj-Agarwal/the-tribunal`  
-**Stack:** Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 (SQLite local / Render Postgres prod) · OpenRouter · Single-Origin HTML/Tailwind/JS  
+**Stack:** Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 (SQLite local / Render Postgres prod) · OpenRouter · Single-Origin HTML/CSS/JS  
 **Budget Guard:** $5.00 OpenRouter key → hard server cap at $4.00 lifetime / $1.00 daily / $0.15 per run  
 
 ## Milestones
@@ -50,15 +50,16 @@
   - Backfilled Turn 3.6 SHA `c0cd650` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`.
   - Critic hardening pass: fixed audit findings B1–B5 and I1–I10 (interrupted-run recovery, budget reservations, strict 1-to-1 ledger, input limits, SSE cleanup); `119 passed`, zero warnings.
 
-- [x] **Turn 4.1 — Free Preset Fix & HTTP 429 Backoff** *(Branch `fix/free-preset-glm`)*
+- [x] **Turn 4.1 — Free Preset Fix & HTTP 429 Backoff** *(Commit `7a28941`, merge `bcf8f8d`)*
   - Moved all `"free"` roles to `z-ai/glm-5.3:free` at `low` reasoning effort after live testing (`ADR-006` amendment).
   - Added bounded 429 backoff on the primary model before fallback, with redacted reason logging; `136 passed`, zero warnings; live smoke passed.
   - Backfilled Turn 4 SHAs `557b5c5` / `55fbda7`.
 
-- [ ] **Turn 5 — Frontend UI Strictly Matching `DESIGN_SPEC.md`** *(Branch `turn-5-frontend-ui` — Co-evolution polish before Checkpoint)*
-  - `src/static/index.html` + `src/static/app.js` served by FastAPI (strict `textContent`/escaping against XSS).
-  - Preloaded `TRB-JS-001` + Custom Charge Sheet editor, live 2-stage SSE progress board, explicit side-by-side **Protocol** (3 equal-width unmerged Judge columns with clickable `F1–F8` chips + 2×2 expandable Advocate grid with `side`) and **Budget** (per-agent tokens, cost, latency `min`/`median`/`p95`/`max`) views, loud red `FAILED` cards + retry buttons, Human Judgment panel, and Isolation Proof drawer.
-  - **22 Dec 12:00 IST — SUBMIT CHECKPOINT.**
+- [x] **Turn 5 — Single-Origin Frontend UI** *(Branch `turn-5-frontend-ui`)*
+  - `src/static/index.html`, `styles.css`, `app.js`, and `favicon.svg`, served from `/static` with no build step and no external assets (`ADR-007`).
+  - Case summary and editor, live 2-stage SSE tracker with the Gate A barrier, **Protocol** (3 equal unmerged judge columns, 2x2 advocate grid, Human Judgment) and **Budget** (per-agent usage, `min`/`median`/`p95`/`max`, per-call latency bars, raw ledger) views, retry buttons, isolation proofs, JSON downloads, and the run archive.
+  - `tests/test_frontend_ui.py` (33 contract and security scans); `169 passed`, zero warnings. Browser-tested against an offline stub under a strict CSP.
+  - Backfilled Turn 4.1 SHAs `7a28941` / `bcf8f8d`.
 
 - [ ] **Turn 6 — Gate B Semantic Auditor, Whole-Codebase Decay Audit & Model Benchmarks** *(Branch `turn-6-gate-b-audit-bench`)*
   - `src/core/gate_b.py` (isolated cheap model checking `must_admit`, `must_not`, subtle hindsight, guess labeling).

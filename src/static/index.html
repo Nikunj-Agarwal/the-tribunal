@@ -4,62 +4,161 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Tribunal</title>
-    <style>
-      body {
-        margin: 0;
-        padding: 3rem 1.5rem;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        line-height: 1.6;
-        color: #18202c;
-        background: #f6f7f9;
-      }
-      main {
-        max-width: 44rem;
-        margin: 0 auto;
-        padding: 2rem;
-        background: #ffffff;
-        border: 1px solid #d9dee6;
-        border-radius: 0.75rem;
-      }
-      h1 {
-        margin-top: 0;
-        font-size: 1.75rem;
-      }
-      ul {
-        padding-left: 1.25rem;
-      }
-      a {
-        color: #1f4e8c;
-      }
-      code {
-        background: #eef1f5;
-        padding: 0.1rem 0.35rem;
-        border-radius: 0.25rem;
-      }
-    </style>
+    <meta
+      name="description"
+      content="Independent multi-agent deliberation. Read all 3 rulings; verdicts are never merged."
+    />
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script src="/static/app.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>The Tribunal</h1>
-      <p>
-        Backend orchestration and API endpoints are active. The full interactive
-        Tribunal UI (side-by-side Protocol and Budget views, SSE live cards, and
-        Human Final Judgment controls) arrives in Turn 5.
-      </p>
-      <h2>Available Endpoints</h2>
-      <ul>
-        <li><a href="/health"><code>GET /health</code></a> — Liveness check</li>
-        <li><a href="/docs"><code>GET /docs</code></a> — Interactive OpenAPI documentation</li>
-        <li>
-          <a href="/api/cases/canonical"><code>GET /api/cases/canonical</code></a>
-          — Canonical Charge Sheet (TRB-JS-001)
-        </li>
-        <li>
-          <a href="/api/models"><code>GET /api/models</code></a>
-          — Active model presets, budget ceilings, and live spend summary
-        </li>
-        <li><a href="/api/runs"><code>GET /api/runs</code></a> — Past runs (newest first)</li>
-      </ul>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="masthead">
+      <div class="masthead-title">
+        <h1>The Tribunal</h1>
+        <p>Independent multi-agent deliberation — read all 3 rulings; verdicts are never merged</p>
+      </div>
+      <div class="masthead-tools">
+        <div id="spend-pill" class="spend-pill" role="group" aria-label="Account spend">
+          <span class="muted">Loading spend…</span>
+        </div>
+        <button id="archive-open" class="button" type="button">Past runs</button>
+      </div>
+    </header>
+
+    <div id="budget-banner" class="banner banner-failed" role="alert" hidden></div>
+    <p id="live-region" class="visually-hidden" role="status" aria-live="polite"></p>
+    <noscript>
+      <p class="banner banner-failed">The Tribunal needs JavaScript to run and display cases.</p>
+    </noscript>
+
+    <main id="main">
+      <details id="setup-panel" class="panel setup-panel" open>
+        <summary><h2>Case and run controls</h2></summary>
+
+        <div class="setup-grid">
+          <section aria-labelledby="case-title">
+            <div id="case-summary"><p class="muted">Loading the canonical case…</p></div>
+
+            <details class="disclosure">
+              <summary>Custom Case Editor</summary>
+              <p id="editor-help" class="muted">
+                Edit the Charge Sheet as JSON. The server validates it again before a run starts.
+              </p>
+              <label class="field-label" for="case-editor">Charge Sheet JSON</label>
+              <textarea
+                id="case-editor"
+                rows="18"
+                spellcheck="false"
+                autocomplete="off"
+                aria-describedby="editor-help editor-status"
+              ></textarea>
+              <div id="editor-status" role="status"></div>
+              <button id="case-reset" class="button" type="button">
+                Reset to Canonical TRB-JS-001
+              </button>
+            </details>
+          </section>
+
+          <form id="run-form" class="run-form" novalidate>
+            <div class="field">
+              <label class="field-label" for="preset-select">Model preset</label>
+              <select id="preset-select" aria-describedby="preset-description"></select>
+              <p id="preset-description" class="muted"></p>
+            </div>
+
+            <div class="field">
+              <label class="check-label" for="gate-b-toggle">
+                <input id="gate-b-toggle" type="checkbox" checked />
+                <span>Gate B</span>
+              </label>
+              <p class="muted">Stored for Turn 6 semantic audit. It does not run yet.</p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="simulate-select">Failure-mode test</label>
+              <select id="simulate-select" aria-describedby="simulate-help"></select>
+              <p id="simulate-help" class="muted">
+                Forces one agent to fail so you can check the failure card and its retry.
+              </p>
+            </div>
+
+            <button id="convene-button" class="button button-primary" type="submit" disabled>
+              Convene Tribunal
+            </button>
+            <div id="convene-status" role="alert"></div>
+          </form>
+        </div>
+      </details>
+
+      <div id="run-notice" class="banner banner-failed" role="alert" hidden></div>
+
+      <section id="run-view" aria-labelledby="run-title" hidden>
+        <div id="run-header" class="run-header"></div>
+
+        <section class="panel" aria-labelledby="pipeline-title">
+          <h2 id="pipeline-title">Pipeline</h2>
+          <div class="pipeline">
+            <div class="pipeline-stage">
+              <h3>Stage 1: Advocates</h3>
+              <ul id="stage-1-chips" class="chip-list"></ul>
+            </div>
+            <div id="gate-a-barrier" class="barrier"></div>
+            <div class="pipeline-stage">
+              <h3>Stage 2: Judges</h3>
+              <ul id="stage-2-chips" class="chip-list"></ul>
+            </div>
+          </div>
+        </section>
+
+        <div class="workspace-bar">
+          <div class="toggle" role="group" aria-label="Choose artifact">
+            <button id="show-protocol" type="button" aria-pressed="true">
+              Artifact 1: Protocol
+            </button>
+            <button id="show-budget" type="button" aria-pressed="false">
+              Artifact 2: Budget &amp; Latency
+            </button>
+          </div>
+          <div class="workspace-actions">
+            <button id="download-protocol" class="button" type="button">
+              Download Protocol JSON
+            </button>
+            <button id="download-budget" class="button" type="button">Download Budget JSON</button>
+          </div>
+        </div>
+
+        <div id="protocol-view">
+          <section aria-labelledby="judges-title">
+            <h2 id="judges-title">Stage 2: The 3 Independent Judges</h2>
+            <p class="section-note">
+              Each judge reads the same case and the same 4 briefs, and never sees another
+              judge’s ruling. Read all three.
+            </p>
+            <div id="judges-grid" class="judges-grid"></div>
+          </section>
+
+          <section aria-labelledby="advocates-title">
+            <h2 id="advocates-title">Stage 1: The 4 Advocates</h2>
+            <p class="section-note">Each advocate argues alone, without seeing any other brief.</p>
+            <div id="advocates-grid" class="advocates-grid"></div>
+          </section>
+
+          <section id="judgment-panel" class="panel" aria-labelledby="judgment-title"></section>
+        </div>
+
+        <div id="budget-view" hidden></div>
+      </section>
     </main>
+
+    <dialog id="archive-dialog" class="archive" aria-labelledby="archive-title">
+      <div class="archive-head">
+        <h2 id="archive-title">Past runs</h2>
+        <button id="archive-close" class="button" type="button">Close</button>
+      </div>
+      <div id="archive-list"></div>
+    </dialog>
   </body>
 </html>

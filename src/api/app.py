@@ -8,12 +8,13 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.api.body_limit import RequestBodyLimitMiddleware
 from src.api.rate_limit import SlidingWindowRateLimiter
-from src.api.routes import router
+from src.api.routes import STATIC_DIR, router
 from src.core.assets import AssetBundle, load_asset_bundle
 from src.core.logging import configure_logging
 from src.core.openrouter import OpenRouterClient
@@ -126,6 +127,7 @@ def create_app(
     )
     fastapi_app.add_middleware(RequestBodyLimitMiddleware)
     fastapi_app.include_router(router)
+    fastapi_app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return fastapi_app
 
 

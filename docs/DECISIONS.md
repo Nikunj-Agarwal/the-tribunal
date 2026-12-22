@@ -55,3 +55,13 @@
 - **Why wait on 429 only:** A 429 is refused in about a second and often clears quickly, so waiting is cheaper than moving to a slower model. A timeout has already used the full deadline.
 - **Live smoke with this policy (15:09 IST):** PASSED. `z-ai/glm-5.3:free` returned 429 twice, the client waited 5s each time as `Retry-After` asked, and the third call passed Gate A in 11.8s (2107 tokens in, 721 out, $0, 3 ledger rows). The logged reason was "temporarily rate-limited upstream", so the limit was shared provider capacity, not this account's quota.
 - **429 policy trade-off:** One Gate A attempt can now send up to 4 requests (3 primary, 1 fallback) and add up to 16s of waiting. Retries cannot help when the account's daily free quota is exhausted, and they may use up more of it.
+
+## ADR-007: Self-Hosted Frontend Assets and Reasoning-First Judge Columns
+- **Date:** 2026-12-22
+- **Status:** Accepted; replaces the Tailwind part of ADR-001
+- **Decision:** Serve hand-written `index.html`, `styles.css`, and `app.js` from `/static` with no CDN, web font, or build step. Place each judge's question-by-question analysis above the verdict. Offer the failure test for all 7 roles instead of Judge B only.
+- **Why self-hosted:** Turn 7 will enforce `default-src 'self'`, which blocks CDN scripts and inline styles. It also removes a third party that could change the code this page runs.
+- **Why analysis first:** `JudgeRuling` generates `question_analysis` before `verdict`, so the page shows the reasoning in the order it was produced. Readers meet the argument before the answer.
+- **Why all 7 roles:** An advocate failure exercises the Gate A barrier and Stage 2 unlock, which a judge failure cannot.
+- **Related rules:** Every verdict badge has one neutral style, because colouring labels would act as a visual tally. Red is reserved for failures and exceeded caps.
+- **Trade-off:** Verdicts sit further down the page, and the CSS is maintained by hand. FastAPI's `/docs` page still loads CDN assets, so Turn 7 must exempt or disable it under a strict CSP.

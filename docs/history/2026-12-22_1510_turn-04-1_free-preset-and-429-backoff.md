@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-22 15:10 IST
 - **Branch:** `fix/free-preset-glm` (from `main` at `55fbda7`)
-- **Commit SHA:** `PENDING` *(backfilled next turn)*
+- **Commit SHA:** `7a28941` (merge `bcf8f8d`)
 
 ## 1. Functional completeness
 - All `"free"` roles use `z-ai/glm-5.3:free` with `reasoning_effort: "low"` and the `openrouter/free` fallback.
