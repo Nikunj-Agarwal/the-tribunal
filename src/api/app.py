@@ -2,26 +2,90 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.api.body_limit import RequestBodyLimitMiddleware
 from src.api.rate_limit import SlidingWindowRateLimiter
 from src.api.routes import STATIC_DIR, router
 from src.core.assets import AssetBundle, load_asset_bundle
-from src.core.logging import configure_logging
+from src.core.logging import configure_logging, get_logger
 from src.core.openrouter import OpenRouterClient
 from src.core.orchestrator import RunEventBus, TribunalOrchestrator
 from src.db.session import create_db_engine, create_session_factory, get_database_url, init_db
 
+logger = get_logger(__name__)
+
 MAX_RETRIES_PER_IP_PER_HOUR = 20
+RECOVERY_SWEEP_SECONDS = 180.0
+TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+
+SECURITY_HEADERS: dict[str, str] = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
+        "form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+class SecurityHeadersMiddleware:
+    """Add security headers to every response, and make browsers revalidate the UI files.
+
+    Plain ASGI rather than ``BaseHTTPMiddleware``, so SSE streams pass through unwrapped.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        path: str = scope["path"]
+        is_ui_file = path == "/" or path.startswith("/static/")
+
+        async def _send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.update(SECURITY_HEADERS)
+                if is_ui_file:
+                    headers["Cache-Control"] = "no-cache"
+            await send(message)
+
+        await self._app(scope, receive, _send)
+
+
+async def _internal_server_error(_request: Request, _exc: Exception) -> PlainTextResponse:
+    """Match Starlette's default 500, which is sent outside all middleware, plus the headers."""
+    return PlainTextResponse(
+        "Internal Server Error", status_code=500, headers=SECURITY_HEADERS
+    )
+
+
+async def _sweep_interrupted_runs(orchestrator: TribunalOrchestrator) -> None:
+    """Repeat recovery, since startup skips runs that were updated just before a crash."""
+    while True:
+        await asyncio.sleep(RECOVERY_SWEEP_SECONDS)
+        try:
+            orchestrator.recover_interrupted_runs()
+        except SQLAlchemyError:
+            logger.exception("Interrupted-run sweep failed; it will run again.")
 
 
 def resolve_trusted_proxy_hops() -> int:
@@ -32,7 +96,15 @@ def resolve_trusted_proxy_hops() -> int:
             raise ValueError(f"TRUSTED_PROXY_HOPS must be an integer >= 0; got {raw_hops!r}.")
         return int(raw_hops)
     legacy = os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower()
-    return 1 if legacy in {"1", "true", "yes"} else 0
+    return 1 if legacy in TRUTHY_ENV_VALUES else 0
+
+
+def openapi_docs_disabled() -> bool:
+    """Read ``DISABLE_OPENAPI_DOCS``. The docs page loads a CDN, which the CSP blocks.
+
+    Read when the app is created, before ``.env`` is loaded, so set it in the real environment.
+    """
+    return os.environ.get("DISABLE_OPENAPI_DOCS", "").strip().lower() in TRUTHY_ENV_VALUES
 
 
 def create_app(
@@ -53,6 +125,7 @@ def create_app(
         owned_engine: Engine | None = None
         owned_client: OpenRouterClient | None = None
         orchestrator: TribunalOrchestrator | None = None
+        sweep_task: asyncio.Task[None] | None = None
 
         try:
             # Load .env before anything below reads the environment.
@@ -92,6 +165,7 @@ def create_app(
                 event_bus=event_bus,
             )
             orchestrator.recover_interrupted_runs()
+            sweep_task = asyncio.create_task(_sweep_interrupted_runs(orchestrator))
             resolved_rate_limiter = (
                 rate_limiter if rate_limiter is not None else SlidingWindowRateLimiter()
             )
@@ -112,6 +186,9 @@ def create_app(
             fastapi_app.state.trusted_proxy_hops = resolved_proxy_hops
             yield
         finally:
+            if sweep_task is not None:
+                sweep_task.cancel()
+                await asyncio.gather(sweep_task, return_exceptions=True)
             if orchestrator is not None:
                 await orchestrator.shutdown()
             if owned_client is not None:
@@ -119,13 +196,20 @@ def create_app(
             if owned_engine is not None:
                 owned_engine.dispose()
 
+    docs_disabled = openapi_docs_disabled()
     fastapi_app = FastAPI(
         title="The Tribunal",
         version="0.1.0",
         description="Structured multi-agent moral and political inquiry API.",
         lifespan=lifespan,
+        docs_url=None if docs_disabled else "/docs",
+        redoc_url=None if docs_disabled else "/redoc",
+        openapi_url=None if docs_disabled else "/openapi.json",
+        exception_handlers={Exception: _internal_server_error},
     )
     fastapi_app.add_middleware(RequestBodyLimitMiddleware)
+    # Added last, so it is outermost and also covers the body limit's own 413 responses.
+    fastapi_app.add_middleware(SecurityHeadersMiddleware)
     fastapi_app.include_router(router)
     fastapi_app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return fastapi_app

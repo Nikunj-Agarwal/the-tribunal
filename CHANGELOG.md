@@ -4,6 +4,28 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 07 — 2026-12-22 20:51 IST — Security Headers, PostgreSQL Readiness, and Render Blueprint
+#### Added
+- `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy` on every response, including 413 and 500 errors. `Cache-Control: no-cache` on `/` and `/static/*`.
+- `DISABLE_OPENAPI_DOCS`: `true` removes `/docs`, `/redoc`, and `/openapi.json`.
+- `render.yaml`: one free web service and one free PostgreSQL database.
+- A sweep every 180s that fails interrupted runs which were too recent to recover at startup.
+- 32 tests and lesson 23.
+
+#### Changed
+- Gate B starts off on the `free` preset and on for paid presets, until the user sets the checkbox. The API default is still on.
+- `recover_interrupted_runs()` skips runs updated in the last 180s, so an overlapping deploy cannot fail a live run. Crash-recovery tests now backdate their runs; no assertion changed.
+- `get_spend_summary` sums in SQL instead of loading every ledger row.
+- PostgreSQL connections time out after 10s.
+- Backfilled Turn 6 SHAs `dc39661` / `d679ce7`.
+
+#### Fixed
+- A NUL character in a Charge Sheet returns HTTP 422. PostgreSQL would have refused it with a 500.
+
+#### Known limits
+- Not tested against a live PostgreSQL server or on Render.
+- With the docs enabled, as they are locally, the strict CSP blocks the CDN files that `/docs` needs, so the page stays blank. `/openapi.json` still works.
+
 ### Turn 06 — 2026-12-22 16:14 IST — Gate B Auditor, `diverse_panel`, and Benchmark Harness
 #### Added
 - `src/core/gate_b.py`: six semantic checks on each output that passed Gate A, with isolated prompts and a strict parser. Audits run after the judges and never change a verdict or run status.

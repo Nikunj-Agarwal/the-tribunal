@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -20,14 +20,26 @@ class StrictBaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class AgreedFact(StrictBaseModel):
+class UserTextModel(StrictBaseModel):
+    """Base for user-supplied text. Rejects NUL, which PostgreSQL cannot store."""
+
+    @field_validator("*")
+    @classmethod
+    def reject_nul_characters(cls, value: Any) -> Any:
+        items = value if isinstance(value, list) else [value]
+        if any(isinstance(item, str) and "\x00" in item for item in items):
+            raise ValueError("text must not contain NUL (U+0000) characters")
+        return value
+
+
+class AgreedFact(UserTextModel):
     """Single indexed agreed fact in a Charge Sheet (F1..Fn)."""
 
     id: str = Field(min_length=2, max_length=8, pattern=r"^F\d+$")
     text: str = Field(min_length=1, max_length=1000)
 
 
-class OpenQuestion(StrictBaseModel):
+class OpenQuestion(UserTextModel):
     """Open question framed for Tribunal deliberation."""
 
     topic: str = Field(min_length=1, max_length=200)
@@ -43,7 +55,7 @@ VerdictLabel = Annotated[
 RuleText = Annotated[str, StringConstraints(max_length=1000)]
 
 
-class ChargeSheet(StrictBaseModel):
+class ChargeSheet(UserTextModel):
     """Size-bounded input contract for a Tribunal Charge Sheet (SPEC.md Section 2)."""
 
     case_id: str = Field(min_length=1, max_length=128)

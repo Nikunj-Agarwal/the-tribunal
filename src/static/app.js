@@ -30,6 +30,7 @@ const JUDGE_SECTION_ORDER = [
 
 const RUN_STREAM_EVENTS = ["run_status", "agent_status", "gate_b_result", "run_terminal"];
 const GATE_B_LEDGER_SUFFIX = ":gate_b";
+const FREE_PRESET = "free";
 
 const ACTIVE_AGENT_STATUSES = ["RUNNING", "VALIDATING", "RETRYING"];
 const MAX_GATE_A_RETRIES = 2;
@@ -75,6 +76,7 @@ const state = {
   models: null,
   spend: null,
   submitting: false,
+  gateBTouched: false, // True once the user sets the Gate B checkbox by hand.
   freshRunId: null,
   session: null, // Everything about the open run. Replaced whenever another run opens.
   openDisclosures: new Set()
@@ -355,7 +357,7 @@ async function loadModels() {
       )
     );
     select.value = models.default_preset;
-    renderPresetDescription();
+    handlePresetChange();
   }
   setSpend(models.spend_summary);
 }
@@ -377,6 +379,14 @@ async function refreshSpend() {
 function renderPresetDescription() {
   const preset = state.models ? state.models.presets[byId("preset-select").value] : null;
   byId("preset-description").textContent = preset ? preset.description : "";
+}
+
+// Audits double the calls of a run, so they start off where requests are rationed.
+function handlePresetChange() {
+  renderPresetDescription();
+  if (!state.gateBTouched) {
+    byId("gate-b-toggle").checked = byId("preset-select").value !== FREE_PRESET;
+  }
 }
 
 /* ---------- Case editor ---------- */
@@ -2175,7 +2185,10 @@ function start() {
     )
   );
   byId("run-form").addEventListener("submit", convene);
-  byId("preset-select").addEventListener("change", renderPresetDescription);
+  byId("preset-select").addEventListener("change", handlePresetChange);
+  byId("gate-b-toggle").addEventListener("change", () => {
+    state.gateBTouched = true;
+  });
   byId("case-editor").addEventListener("input", handleEditorChange);
   byId("case-reset").addEventListener("click", resetEditor);
   byId("show-protocol").addEventListener("click", () => showView("protocol"));

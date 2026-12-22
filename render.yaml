@@ -1,0 +1,27 @@
+# Render Blueprint: one free web service and one free PostgreSQL database.
+# Exactly one worker, because active runs and their live event streams are held in memory.
+databases:
+  - name: the-tribunal-db
+    plan: free
+
+services:
+  - type: web
+    name: the-tribunal
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: uvicorn src.api.app:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-graceful-shutdown 10
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.9"
+      - key: OPENROUTER_API_KEY
+        sync: false # Entered in the Render dashboard. Never commit it.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: the-tribunal-db
+          property: connectionString
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: DISABLE_OPENAPI_DOCS
+        value: "true"

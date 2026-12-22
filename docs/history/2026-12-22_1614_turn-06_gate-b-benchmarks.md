@@ -3,7 +3,7 @@
 - **Timestamp:** 2026-12-22 16:14 IST
 - **Branch:** `turn-6-gate-b-benchmarks` (from `main` at `43c0126`)
 - **Decay Audit:** 2026-12-22 20:41 IST, `FIX_FIRST`, all approved fixes applied (section 6)
-- **Commit SHA:** `PENDING` *(backfilled in Turn 7)*
+- **Commit SHA:** `dc39661` (merge `d679ce7`)
 
 ## 1. Functional completeness
 - **Gate B:** one isolated call per output that passed Gate A, after the judges finish. Six checks: cited facts, required concessions, role limits, fair opposition, hindsight, and labelled guesses.
