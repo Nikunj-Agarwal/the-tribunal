@@ -31,6 +31,7 @@ logger = get_logger(__name__)
 MAX_RETRIES_PER_IP_PER_HOUR = 20
 RECOVERY_SWEEP_SECONDS = 180.0
 TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+FALSY_ENV_VALUES = frozenset({"0", "false", "no"})
 
 SECURITY_HEADERS: dict[str, str] = {
     "Content-Security-Policy": (
@@ -99,6 +100,19 @@ def resolve_trusted_proxy_hops() -> int:
     return 1 if legacy in TRUTHY_ENV_VALUES else 0
 
 
+def resolve_allow_paid_presets() -> bool:
+    """Read ``ALLOW_PAID_PRESETS`` (default true).
+
+    A typo must not leave paid presets on, so an unknown value stops startup.
+    """
+    raw = os.environ.get("ALLOW_PAID_PRESETS", "").strip().lower()
+    if not raw or raw in TRUTHY_ENV_VALUES:
+        return True
+    if raw in FALSY_ENV_VALUES:
+        return False
+    raise ValueError(f"ALLOW_PAID_PRESETS must be true or false; got {raw!r}.")
+
+
 def openapi_docs_disabled() -> bool:
     """Read ``DISABLE_OPENAPI_DOCS``. The docs page loads a CDN, which the CSP blocks.
 
@@ -117,6 +131,7 @@ def create_app(
     heartbeat_seconds: float = 15.0,
     configure_app_logging: bool = True,
     trusted_proxy_hops: int | None = None,
+    allow_paid_presets: bool | None = None,
 ) -> FastAPI:
     """Create a FastAPI app without performing DB, file, or env side effects at import time."""
 
@@ -135,6 +150,11 @@ def create_app(
                 trusted_proxy_hops
                 if trusted_proxy_hops is not None
                 else resolve_trusted_proxy_hops()
+            )
+            resolved_allow_paid = (
+                allow_paid_presets
+                if allow_paid_presets is not None
+                else resolve_allow_paid_presets()
             )
 
             if configure_app_logging:
@@ -184,6 +204,7 @@ def create_app(
             fastapi_app.state.retry_rate_limiter = resolved_retry_limiter
             fastapi_app.state.heartbeat_seconds = heartbeat_seconds
             fastapi_app.state.trusted_proxy_hops = resolved_proxy_hops
+            fastapi_app.state.allow_paid_presets = resolved_allow_paid
             yield
         finally:
             if sweep_task is not None:

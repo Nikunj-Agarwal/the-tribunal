@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–8 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–9 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
@@ -73,3 +73,6 @@ Generalizable rules distilled from Turns 1–8 of **The Tribunal**. Read this do
 
 24. **Read the ledger of the first live run before trusting a default.**
     Offline tests passed while the live primary refused 27 of 27 calls. Count outcomes per requested model, including the failures of the model you plan to switch to.
+
+25. **Read the request schema of the exact endpoint you will call.**
+    Models from one family can take different parameters, and hosted and self-hosted versions of one model can differ too. Compare every field you send, including value ranges, and note whether unknown fields are refused.

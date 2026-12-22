@@ -1,4 +1,7 @@
-"""Async OpenRouter client with budget guards, fallback routing, and 1-to-1 ledger logging."""
+"""Async model client for OpenRouter and NVIDIA NIM.
+
+Every call passes the budget guard, may use one fallback model, and writes one ledger row.
+"""
 
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ from src.core.gate_a import (
     parse_and_validate_judge,
 )
 from src.core.gate_b import (
+    AUDITOR_REPLY_MODEL,
     GATE_B_VERSION,
     GateBResult,
     build_gate_b_advocate_messages,
@@ -44,8 +48,11 @@ from src.core.schemas import (
     ChargeSheet,
     JudgeRole,
     JudgeRuling,
+    ModelPreset,
     ModelsConfig,
     ModelSelection,
+    ProviderName,
+    ReasoningEffort,
 )
 from src.core.text_safety import sanitize_text_for_db
 from src.db.repository import SpendSummary, get_spend_summary, record_ledger_entry
@@ -60,6 +67,15 @@ StageType = Literal["advocate", "judge", "gate_b_auditor"]
 RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 502, 503, 504})
 DEFAULT_OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+# NVIDIA documents ``temperature`` for Nemotron Lightning as strictly above 0.
+NVIDIA_MIN_TEMPERATURE = 0.01
+API_KEY_ENV_VARS: dict[ProviderName, str] = {
+    "openrouter": "OPENROUTER_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+}
+_PROVIDER_LABELS: dict[ProviderName, str] = {"openrouter": "OpenRouter", "nvidia": "NVIDIA NIM"}
+_ERROR_CODE_PREFIXES: dict[ProviderName, str] = {"openrouter": "OPENROUTER", "nvidia": "NVIDIA"}
 DEFAULT_ADVOCATE_MAX_TOKENS = 4096
 DEFAULT_JUDGE_MAX_TOKENS = 8192
 DEFAULT_GATE_B_MAX_TOKENS = 4096
@@ -271,6 +287,67 @@ def is_free_model(model_id: str) -> bool:
     return model_id.endswith(":free") or model_id == FREE_ROUTER_MODEL_ID
 
 
+@dataclass(frozen=True)
+class _ModelTarget:
+    """One model with its provider and only the reasoning options set for that model."""
+
+    model_id: str
+    provider: ProviderName
+    reasoning_effort: ReasoningEffort | None = None
+    reasoning_budget: int | None = None
+    chat_template_kwargs: Mapping[str, bool | int | str] | None = None
+
+    @property
+    def is_free(self) -> bool:
+        """Return True when calls cost nothing. NVIDIA's hosted trial API is not billed."""
+        return self.provider == "nvidia" or is_free_model(self.model_id)
+
+
+def _primary_target(selection: ModelSelection) -> _ModelTarget:
+    return _ModelTarget(
+        model_id=selection.primary,
+        provider=selection.provider,
+        reasoning_effort=selection.reasoning_effort,
+        reasoning_budget=selection.reasoning_budget,
+        chat_template_kwargs=selection.chat_template_kwargs,
+    )
+
+
+def _fallback_target(selection: ModelSelection) -> _ModelTarget:
+    """Describe the fallback without leaking options its model may not support."""
+    provider = selection.resolved_fallback_provider
+    effort = selection.fallback_reasoning_effort
+    if effort is None and provider == selection.provider == "openrouter":
+        effort = selection.reasoning_effort
+    return _ModelTarget(
+        model_id=selection.fallback,
+        provider=provider,
+        reasoning_effort=effort,
+        reasoning_budget=selection.fallback_reasoning_budget,
+    )
+
+
+def _preset_targets(preset: ModelPreset) -> list[_ModelTarget]:
+    selections = (
+        preset.advocate,
+        preset.judge,
+        preset.gate_b_auditor,
+        *preset.role_overrides.values(),
+    )
+    return [build(s) for s in selections for build in (_primary_target, _fallback_target)]
+
+
+def preset_providers(preset: ModelPreset) -> list[ProviderName]:
+    """Return every provider the preset can call, fallbacks included, in a stable order."""
+    used = {target.provider for target in _preset_targets(preset)}
+    return [provider for provider in API_KEY_ENV_VARS if provider in used]
+
+
+def is_paid_preset(preset: ModelPreset) -> bool:
+    """Return True if any primary or fallback model in the preset is billed."""
+    return any(not target.is_free for target in _preset_targets(preset))
+
+
 def _elapsed_ms(started_at: float) -> int:
     return max(0, int(round((time.perf_counter() - started_at) * 1000)))
 
@@ -307,7 +384,12 @@ def resolve_model_selection(
     )
 
 
-def _resolve_completions_endpoint(raw_url: str) -> str:
+def _resolve_completions_endpoint(
+    raw_url: str,
+    *,
+    env_name: str = "OPENROUTER_BASE_URL",
+    default_url: str = DEFAULT_OPENROUTER_COMPLETIONS_URL,
+) -> str:
     """Validate and normalize a base or completions URL to ``.../chat/completions``.
 
     Every request carries the API key, so plain HTTP is accepted only for loopback hosts.
@@ -316,12 +398,12 @@ def _resolve_completions_endpoint(raw_url: str) -> str:
 
     def _reject(reason: str) -> OpenRouterConfigError:
         return OpenRouterConfigError(
-            f"Invalid OPENROUTER_BASE_URL: {reason}", error_code="INVALID_BASE_URL"
+            f"Invalid {env_name}: {reason}", error_code="INVALID_BASE_URL"
         )
 
     cleaned = raw_url.strip().rstrip("/")
     if not cleaned:
-        return DEFAULT_OPENROUTER_COMPLETIONS_URL
+        return default_url
 
     try:
         parsed = urlsplit(cleaned)
@@ -399,9 +481,11 @@ def _extract_usage(
     payload: Mapping[str, Any],
     *,
     role_id: str,
-    requested_model_id: str,
+    target: _ModelTarget,
 ) -> tuple[int, int, float]:
     """Return token counts and cost, estimating the cost when a paid call omits it.
+
+    NVIDIA calls always cost $0, and its replies carry no ``usage.cost``.
 
     Free or paid status follows the *requested* slug, because that is what is billed and
     providers may drop the ``:free`` suffix from the model they echo back.
@@ -419,6 +503,10 @@ def _extract_usage(
         raw_out = usage.get("output_tokens")
     tokens_out = _coerce_non_negative_int(raw_out, default=0)
 
+    if target.provider == "nvidia":
+        return tokens_in, tokens_out, 0.0
+
+    requested_model_id = target.model_id
     raw_cost = usage.get("cost")
     reported_cost = _parse_reported_cost(raw_cost)
     if reported_cost is not None:
@@ -486,29 +574,47 @@ def _rate_limit_wait_s(retry_index: int, retry_after_s: float | None) -> float:
     return base_s + random.uniform(0.0, RATE_LIMIT_JITTER_MAX_S)
 
 
-def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
+def _build_response_format(
+    provider: ProviderName, response_model: type[BaseModel] | None
+) -> dict[str, Any]:
+    """Ask for JSON, constrained to ``response_model`` where the provider takes a schema.
+
+    This only makes a valid reply more likely. Gate A and the Gate B parser still decide.
+    """
+    if provider == "openrouter" or response_model is None:
+        return {"type": "json_object"}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": response_model.__name__.strip("_"),
+            "schema": response_model.model_json_schema(),
+        },
+    }
+
+
+def _extract_content_from_http_200(payload: Mapping[str, Any], label: str = "OpenRouter") -> str:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
         raise OpenRouterResponseError(
-            "OpenRouter HTTP 200 payload missing non-empty 'choices' list.",
+            f"{label} HTTP 200 payload missing non-empty 'choices' list.",
             error_code="MISSING_CHOICES",
         )
     first_choice = choices[0]
     if not isinstance(first_choice, Mapping):
         raise OpenRouterResponseError(
-            "OpenRouter HTTP 200 payload has invalid choices[0] entry.",
+            f"{label} HTTP 200 payload has invalid choices[0] entry.",
             error_code="INVALID_CHOICES",
         )
     message = first_choice.get("message")
     if not isinstance(message, Mapping):
         raise OpenRouterResponseError(
-            "OpenRouter HTTP 200 payload missing choices[0].message object.",
+            f"{label} HTTP 200 payload missing choices[0].message object.",
             error_code="MISSING_MESSAGE",
         )
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():
         raise OpenRouterResponseError(
-            "OpenRouter HTTP 200 payload has empty choices[0].message.content.",
+            f"{label} HTTP 200 payload has empty choices[0].message.content.",
             error_code="EMPTY_RESPONSE_CONTENT",
         )
     return content
@@ -533,7 +639,7 @@ def _build_gate_a_retry_messages(
 
 
 class OpenRouterClient:
-    """Async OpenRouter HTTP client enforcing budget guards, fallback, and ledger accuracy."""
+    """Async HTTP client for every provider, enforcing budget guards, fallback, and the ledger."""
 
     def __init__(
         self,
@@ -542,6 +648,8 @@ class OpenRouterClient:
         models_config: ModelsConfig | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
+        nvidia_api_key: str | None = None,
+        nvidia_base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         advocate_timeout_s: float = 45.0,
         judge_timeout_s: float = 60.0,
@@ -584,6 +692,17 @@ class OpenRouterClient:
             resolved_raw_url = env_url if env_url.strip() else DEFAULT_OPENROUTER_COMPLETIONS_URL
         self.completions_url = _resolve_completions_endpoint(resolved_raw_url)
         self.base_url = self.completions_url.removesuffix("/chat/completions")
+        raw_nvidia_key = (
+            os.environ.get(API_KEY_ENV_VARS["nvidia"], "")
+            if nvidia_api_key is None
+            else nvidia_api_key
+        )
+        self._nvidia_api_key = raw_nvidia_key.strip()
+        self.nvidia_completions_url = _resolve_completions_endpoint(
+            os.environ.get("NVIDIA_BASE_URL", "") if nvidia_base_url is None else nvidia_base_url,
+            env_name="NVIDIA_BASE_URL",
+            default_url=f"{DEFAULT_NVIDIA_BASE_URL}/chat/completions",
+        )
         self._transport = transport
         self.advocate_timeout_s = advocate_timeout_s
         self.judge_timeout_s = judge_timeout_s
@@ -611,6 +730,26 @@ class OpenRouterClient:
         so no persistent client socket is held open across calls.
         """
         return None
+
+    def is_provider_configured(self, provider: ProviderName) -> bool:
+        """Return True if calls to ``provider`` can be sent.
+
+        An injected transport stands in for OpenRouter credentials. NVIDIA always needs a key.
+        """
+        if provider == "nvidia":
+            return bool(self._nvidia_api_key)
+        return bool(self._api_key) or self._transport is not None
+
+    def _require_credentials(self, selection: ModelSelection) -> None:
+        """Fail before any request, even when only the fallback's provider lacks a key."""
+        for provider in (selection.provider, selection.resolved_fallback_provider):
+            if not self.is_provider_configured(provider):
+                raise OpenRouterConfigError(
+                    f"{API_KEY_ENV_VARS[provider]} is missing or empty.",
+                    error_code=(
+                        "MISSING_NVIDIA_API_KEY" if provider == "nvidia" else "MISSING_API_KEY"
+                    ),
+                )
 
     def _resolve_max_tokens(self, stage: StageType) -> int:
         if self.max_tokens is not None:
@@ -677,11 +816,12 @@ class OpenRouterClient:
         run_id: str | None,
         role_id: str,
         role_version: str,
-        model_id: str,
+        target: _ModelTarget,
         reservation_usd: float,
     ) -> tuple[_CallTicket, bool]:
         """Atomically check every cap and hold this call's estimated cost until settled."""
-        amount_usd = Decimal(0) if is_free_model(model_id) else Decimal(str(reservation_usd))
+        model_id = target.model_id
+        amount_usd = Decimal(0) if target.is_free else Decimal(str(reservation_usd))
 
         def _inspect(db_session: Session) -> tuple[SpendSummary, tuple[str, ...]]:
             summary = get_spend_summary(
@@ -814,34 +954,74 @@ class OpenRouterClient:
                 ticket.model_id,
             )
 
+    def _build_http_request(
+        self,
+        *,
+        messages: Sequence[dict[str, str]],
+        target: _ModelTarget,
+        temperature: float,
+        max_tokens: int,
+        response_model: type[BaseModel] | None,
+    ) -> tuple[str, dict[str, str], dict[str, Any]]:
+        """Return the URL, headers, and JSON body in the shape ``target``'s provider accepts.
+
+        NVIDIA's Nemotron schemas refuse unknown fields, so its body carries no
+        OpenRouter-only ``usage`` or ``reasoning`` object.
+        """
+        body: dict[str, Any] = {
+            "model": target.model_id,
+            "messages": list(messages),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": _build_response_format(target.provider, response_model),
+        }
+        if target.provider == "nvidia":
+            body["temperature"] = max(temperature, NVIDIA_MIN_TEMPERATURE)
+            if target.reasoning_effort is not None:
+                body["reasoning_effort"] = target.reasoning_effort
+            if target.reasoning_budget is not None:
+                body["reasoning_budget"] = target.reasoning_budget
+            if target.chat_template_kwargs is not None:
+                body["chat_template_kwargs"] = dict(target.chat_template_kwargs)
+            nvidia_headers = {
+                "Authorization": f"Bearer {self._nvidia_api_key}",
+                "Content-Type": "application/json",
+            }
+            return self.nvidia_completions_url, nvidia_headers, body
+
+        body["usage"] = {"include": True}
+        if target.reasoning_effort is not None:
+            body["reasoning"] = {"effort": target.reasoning_effort}
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "The Tribunal",
+        }
+        return self.completions_url, headers, body
+
     async def _send_single_http_request(
         self,
         *,
         messages: Sequence[dict[str, str]],
-        model_id: str,
+        target: _ModelTarget,
         role_id: str,
         temperature: float,
         timeout_s: float,
         max_tokens: int,
         fallback_used: bool,
         http_attempts: int,
-        reasoning_effort: Literal["low", "medium", "high"] | None = None,
+        response_model: type[BaseModel] | None = None,
     ) -> _SingleHttpOutcome:
-        headers = {
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-            "X-Title": "The Tribunal",
-        }
-        request_body: dict[str, Any] = {
-            "model": model_id,
-            "messages": list(messages),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
-            "usage": {"include": True},
-        }
-        if reasoning_effort is not None:
-            request_body["reasoning"] = {"effort": reasoning_effort}
+        model_id = target.model_id
+        label = _PROVIDER_LABELS[target.provider]
+        code_prefix = _ERROR_CODE_PREFIXES[target.provider]
+        url, headers, request_body = self._build_http_request(
+            messages=messages,
+            target=target,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_model=response_model,
+        )
 
         started_at = time.perf_counter()
         try:
@@ -852,16 +1032,14 @@ class OpenRouterClient:
                     timeout=httpx.Timeout(timeout_s),
                     transport=self._transport,
                 ) as client:
-                    response = await client.post(
-                        self.completions_url, headers=headers, json=request_body
-                    )
+                    response = await client.post(url, headers=headers, json=request_body)
         except (TimeoutError, httpx.TimeoutException) as exc:
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterTransportError(
-                    f"OpenRouter request timed out after {timeout_s}s "
+                    f"{label} request timed out after {timeout_s}s "
                     f"for model {model_id}: {redact_secrets(str(exc))}",
-                    error_code="OPENROUTER_TIMEOUT",
+                    error_code=f"{code_prefix}_TIMEOUT",
                 ),
                 retryable=True,
                 latency_ms=_elapsed_ms(started_at),
@@ -871,9 +1049,9 @@ class OpenRouterClient:
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterTransportError(
-                    f"OpenRouter transport error for model {model_id}: "
+                    f"{label} transport error for model {model_id}: "
                     f"{redact_secrets(str(exc))}",
-                    error_code="OPENROUTER_TRANSPORT_ERROR",
+                    error_code=f"{code_prefix}_TRANSPORT_ERROR",
                 ),
                 retryable=isinstance(exc, httpx.TransportError),
                 latency_ms=_elapsed_ms(started_at),
@@ -887,7 +1065,8 @@ class OpenRouterClient:
             if response.status_code == 429:
                 retry_after_s = _parse_retry_after(response)
                 logger.warning(
-                    "OpenRouter HTTP 429 for role=%s model=%s; reason: %s",
+                    "%s HTTP 429 for role=%s model=%s; reason: %s",
+                    label,
                     role_id,
                     model_id,
                     detail or "none given",
@@ -895,7 +1074,7 @@ class OpenRouterClient:
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterTransportError(
-                    f"OpenRouter returned HTTP {response.status_code} "
+                    f"{label} returned HTTP {response.status_code} "
                     f"for model {model_id}{detail_suffix}",
                     error_code=f"HTTP_{response.status_code}",
                     status_code=response.status_code,
@@ -911,7 +1090,7 @@ class OpenRouterClient:
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterResponseError(
-                    f"OpenRouter HTTP 200 body is not valid JSON for model {model_id}: "
+                    f"{label} HTTP 200 body is not valid JSON for model {model_id}: "
                     f"{_sanitize_error_detail(str(exc))}",
                     error_code="INVALID_RESPONSE_JSON",
                 ),
@@ -922,7 +1101,7 @@ class OpenRouterClient:
             return _SingleHttpOutcome(
                 model_id=model_id,
                 error=OpenRouterResponseError(
-                    f"OpenRouter HTTP 200 JSON root must be an object for model {model_id}.",
+                    f"{label} HTTP 200 JSON root must be an object for model {model_id}.",
                     error_code="INVALID_RESPONSE_PAYLOAD",
                 ),
                 latency_ms=latency_ms,
@@ -936,7 +1115,7 @@ class OpenRouterClient:
         )
         actual_model_id = returned_model or model_id
         tokens_in, tokens_out, cost_usd = _extract_usage(
-            payload, role_id=role_id, requested_model_id=model_id
+            payload, role_id=role_id, target=target
         )
 
         response_error: OpenRouterResponseError | None = None
@@ -949,13 +1128,13 @@ class OpenRouterClient:
                 else str(err_obj)
             )
             response_error = OpenRouterResponseError(
-                f"OpenRouter API error payload for model {actual_model_id}: "
+                f"{label} API error payload for model {actual_model_id}: "
                 f"{_sanitize_error_detail(err_msg)}",
-                error_code="OPENROUTER_API_ERROR",
+                error_code=f"{code_prefix}_API_ERROR",
             )
         else:
             try:
-                content = _extract_content_from_http_200(payload)
+                content = _extract_content_from_http_200(payload, label)
             except OpenRouterResponseError as exc:
                 response_error = exc
 
@@ -999,6 +1178,7 @@ class OpenRouterClient:
         max_tokens: int,
         run_id: str | None,
         reservation_usd: float | None = None,
+        response_model: type[BaseModel] | None = None,
     ) -> tuple[RawLLMResponse, bool, list[_SingleHttpOutcome], _CallTicket]:
         """Call the primary model, then the fallback once on a retryable failure.
 
@@ -1013,20 +1193,18 @@ class OpenRouterClient:
         ticket: the caller owns it and must settle it once validation finishes. The outcomes of
         all calls are returned too, because a retried empty reply is billed as well.
         """
-        if not self._api_key and self._transport is None:
-            raise OpenRouterConfigError(
-                "OPENROUTER_API_KEY is missing or empty.",
-                error_code="MISSING_API_KEY",
-            )
+        self._require_credentials(model_selection)
+        primary = _primary_target(model_selection)
+        fallback = _fallback_target(model_selection)
 
         async def _dispatch(
-            model_id: str, *, is_fallback: bool, http_attempts: int
+            target: _ModelTarget, *, is_fallback: bool, http_attempts: int
         ) -> tuple[_SingleHttpOutcome, _CallTicket, bool]:
             ticket, alert = await self._reserve_call_budget(
                 run_id=run_id,
                 role_id=role_id,
                 role_version=role_version,
-                model_id=model_id,
+                target=target,
                 reservation_usd=(
                     self.paid_call_reservation_usd if reservation_usd is None else reservation_usd
                 ),
@@ -1034,14 +1212,14 @@ class OpenRouterClient:
             try:
                 outcome = await self._send_single_http_request(
                     messages=messages,
-                    model_id=model_id,
+                    target=target,
                     role_id=role_id,
                     temperature=temperature,
                     timeout_s=timeout_s,
                     max_tokens=max_tokens,
                     fallback_used=is_fallback,
                     http_attempts=http_attempts,
-                    reasoning_effort=model_selection.reasoning_effort,
+                    response_model=response_model,
                 )
             except BaseException as exc:
                 self._settle_interrupted_call(ticket, exc)
@@ -1056,7 +1234,7 @@ class OpenRouterClient:
         is_fallback = False
         while True:
             outcome, ticket, alert = await _dispatch(
-                model_selection.fallback if is_fallback else model_selection.primary,
+                fallback if is_fallback else primary,
                 is_fallback=is_fallback,
                 http_attempts=len(outcomes) + 1,
             )
@@ -1141,7 +1319,7 @@ class OpenRouterClient:
         max_tokens: int | None = None,
         run_id: str | None = None,
     ) -> RawLLMResponse:
-        """Execute a low-level OpenRouter chat completion with budget guard and fallback."""
+        """Execute a low-level chat completion with budget guard and fallback."""
         resolved_selection = (
             model_selection
             if model_selection is not None
@@ -1200,6 +1378,7 @@ class OpenRouterClient:
         run_id: str | None,
         max_retries: int,
         parse_and_validate: Callable[[str], tuple[TModel | None, GateAResult]],
+        response_model: type[TModel],
         on_status: StatusCallback | None = None,
     ) -> AgentCallResult[TModel]:
         if max_retries < 0:
@@ -1239,6 +1418,7 @@ class OpenRouterClient:
                     timeout_s=timeout_s,
                     max_tokens=resolved_max_tokens,
                     run_id=run_id,
+                    response_model=response_model,
                 )
             except BudgetExceededError:
                 raise
@@ -1376,6 +1556,7 @@ class OpenRouterClient:
             parse_and_validate=lambda text: parse_and_validate_advocate(
                 text, charge_sheet, role
             ),
+            response_model=AdvocateBrief,
             on_status=on_status,
         )
 
@@ -1408,6 +1589,7 @@ class OpenRouterClient:
             parse_and_validate=lambda text: parse_and_validate_judge(
                 text, charge_sheet, role
             ),
+            response_model=JudgeRuling,
             on_status=on_status,
         )
 
@@ -1475,6 +1657,7 @@ class OpenRouterClient:
                 max_tokens=self._resolve_max_tokens("gate_b_auditor"),
                 run_id=run_id,
                 reservation_usd=self.gate_b_call_reservation_usd,
+                response_model=AUDITOR_REPLY_MODEL,
             )
         except _AttemptFailure as failure:
             return gate_b_failure(failure.model_id, failure.cause.error_code, str(failure.cause))

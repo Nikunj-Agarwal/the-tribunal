@@ -114,6 +114,99 @@
           "reasoning_effort": "low"
         }
       }
+    },
+    "nemotron_bolt": {
+      "label": "Nemotron Bolt",
+      "description": "Zero cost on NVIDIA NIM: every role uses Nemotron 3.5 Bolt E4B, the smallest of the three, with thinking on. Falls back to Nemotron 3.5 Lightning.",
+      "advocate": {
+        "primary": "nvidia/nemotron-3.5-bolt-e4b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 45
+      },
+      "judge": {
+        "primary": "nvidia/nemotron-3.5-bolt-e4b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 60
+      },
+      "gate_b_auditor": {
+        "primary": "nvidia/nemotron-3.5-bolt-e4b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 30
+      },
+      "role_overrides": {}
+    },
+    "nemotron_lightning": {
+      "label": "Nemotron Lightning",
+      "description": "Zero cost on NVIDIA NIM: every role uses Nemotron 3.5 Lightning 30B with a 512-token reasoning budget. Falls back to Nemotron 3.5 Super VL.",
+      "advocate": {
+        "primary": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "fallback": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "provider": "nvidia",
+        "reasoning_budget": 512,
+        "fallback_reasoning_effort": "low",
+        "timeout_s": 60
+      },
+      "judge": {
+        "primary": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "fallback": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "provider": "nvidia",
+        "reasoning_budget": 512,
+        "fallback_reasoning_effort": "low",
+        "timeout_s": 75
+      },
+      "gate_b_auditor": {
+        "primary": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "fallback": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "provider": "nvidia",
+        "reasoning_budget": 512,
+        "fallback_reasoning_effort": "low",
+        "timeout_s": 45
+      },
+      "role_overrides": {}
+    },
+    "nemotron_super": {
+      "label": "Nemotron Super",
+      "description": "Zero cost on NVIDIA NIM: every role uses Nemotron 3.5 Super VL 120B, the largest of the three, at low reasoning effort. Falls back to Nemotron 3.5 Lightning.",
+      "advocate": {
+        "primary": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "reasoning_effort": "low",
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 75
+      },
+      "judge": {
+        "primary": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "reasoning_effort": "low",
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 90
+      },
+      "gate_b_auditor": {
+        "primary": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "fallback": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "reasoning_effort": "low",
+        "fallback_reasoning_budget": 512,
+        "timeout_s": 45
+      },
+      "role_overrides": {}
     }
   },
   "budget": {
