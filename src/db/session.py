@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 from src.db.models import Base
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/tribunal.db"
+POSTGRES_CONNECT_TIMEOUT_S = 10
 
 
 def normalize_database_url(database_url: str) -> str:
@@ -108,7 +109,14 @@ def create_db_engine(database_url: str | None = None) -> Engine:
         _attach_sqlite_pragmas(engine)
         return engine
 
-    return create_engine(normalized_url, pool_pre_ping=True, hide_parameters=True)
+    # Pre-ping replaces connections the server dropped while idle. The timeout matters because
+    # connecting is synchronous, so an unreachable database would block the event loop.
+    return create_engine(
+        normalized_url,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": POSTGRES_CONNECT_TIMEOUT_S},
+        hide_parameters=True,
+    )
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:

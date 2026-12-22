@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–6 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–7 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
@@ -67,3 +67,6 @@ Generalizable rules distilled from Turns 1–6 of **The Tribunal**. Read this do
 
 22. **State the scope of every "never", then test just outside it.**
     "Audits never take a judge's budget" held within one Stage 2 pass, but failed for a later retry and for a second run sharing the daily cap. Check retries, concurrent runs, and crash windows before writing an absolute claim.
+
+23. **When a cleanup skips recent items, run it again later.**
+    Startup recovery that ignores recently updated runs protects a live deploy, but a run that crashed seconds before the restart is skipped too, and would show "running" forever. Repeat the check after the cutoff has passed.

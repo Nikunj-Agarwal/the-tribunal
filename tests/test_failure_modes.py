@@ -407,6 +407,8 @@ def _seed_run(
         run = create_run(
             session, case.id, preset_name="free", gate_b_enabled=False, status=run_status
         )
+        # Old enough that startup recovery does not mistake it for another process's live run.
+        run.updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
         for role_id in (*ADVOCATE_ORDER, *JUDGE_ORDER):
             is_judge = role_id in JUDGE_ORDER
             status = agent_statuses.get(role_id, "QUEUED")

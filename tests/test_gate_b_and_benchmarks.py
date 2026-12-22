@@ -12,6 +12,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -694,7 +695,9 @@ async def test_crash_recovery_keeps_a_budget_exceeded_outcome(
 ) -> None:
     with session_scope(memory_db) as session:
         case = get_or_create_case(session, assets.canonical_case.data)
-        run_id = create_run(session, case.id, preset_name="economy", status="RUNNING_GATE_B").id
+        run = create_run(session, case.id, preset_name="economy", status="RUNNING_GATE_B")
+        run.updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        run_id = run.id
         for role_id in ALL_ROLE_IDS:
             blocked = role_id == "judge_c_arendt"
             is_judge = role_id in JUDGE_ORDER
@@ -728,7 +731,9 @@ async def test_crash_between_a_judge_failure_and_the_audits_records_them_as_inte
     with session_scope(memory_db) as session:
         case = get_or_create_case(session, assets.canonical_case.data)
         # Every judge has settled, but the run never reached RUNNING_GATE_B.
-        run_id = create_run(session, case.id, preset_name="free", status="RUNNING_STAGE_2").id
+        run = create_run(session, case.id, preset_name="free", status="RUNNING_STAGE_2")
+        run.updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        run_id = run.id
         for role_id in ALL_ROLE_IDS:
             failed = role_id == "judge_b_mill"
             is_judge = role_id in JUDGE_ORDER

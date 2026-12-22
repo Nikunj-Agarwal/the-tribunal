@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from src.core.assets import compute_canonical_sha256
@@ -20,6 +20,9 @@ from src.db.models import (
     LedgerEntryRecord,
     RunRecord,
 )
+
+# Far below any real price, far above float summing error.
+SPEND_DECIMAL_PLACES = 10
 
 
 def _utcnow() -> datetime:
@@ -336,11 +339,16 @@ def get_human_judgment(session: Session, run_id: str) -> HumanJudgmentRecord | N
     )
 
 
-def _sum_decimal(values: list[float]) -> Decimal:
-    total = Decimal("0")
-    for value in values:
-        total += Decimal(str(value))
-    return total
+def _sum_cost(session: Session, *conditions: ColumnElement[bool]) -> Decimal:
+    """Sum ``cost_usd`` in SQL, removing the binary float error that ``SUM`` accumulates.
+
+    Without the rounding, 0.1 + 0.2 would sum to 0.30000000000000004 and could fall on the
+    wrong side of a cap.
+    """
+    total = session.scalar(
+        select(func.coalesce(func.sum(LedgerEntryRecord.cost_usd), 0)).where(*conditions)
+    )
+    return round(Decimal(str(total)), SPEND_DECIMAL_PLACES)
 
 
 def get_spend_summary(
@@ -355,30 +363,17 @@ def get_spend_summary(
     day_start = reference_now.replace(hour=0, minute=0, second=0, microsecond=0)
     day_end = day_start + timedelta(days=1)
 
-    run_costs = (
-        list(
-            session.scalars(
-                select(LedgerEntryRecord.cost_usd).where(
-                    LedgerEntryRecord.run_id == run_id
-                )
-            ).all()
-        )
+    run_spend_dec = (
+        _sum_cost(session, LedgerEntryRecord.run_id == run_id)
         if run_id is not None
-        else []
+        else Decimal(0)
     )
-    daily_costs = list(
-        session.scalars(
-            select(LedgerEntryRecord.cost_usd).where(
-                LedgerEntryRecord.created_at >= day_start,
-                LedgerEntryRecord.created_at < day_end,
-            )
-        ).all()
+    daily_spend_dec = _sum_cost(
+        session,
+        LedgerEntryRecord.created_at >= day_start,
+        LedgerEntryRecord.created_at < day_end,
     )
-    lifetime_costs = list(session.scalars(select(LedgerEntryRecord.cost_usd)).all())
-
-    run_spend_dec = _sum_decimal(run_costs)
-    daily_spend_dec = _sum_decimal(daily_costs)
-    lifetime_spend_dec = _sum_decimal(lifetime_costs)
+    lifetime_spend_dec = _sum_cost(session)
 
     alert_ratio = Decimal(budget.alert_pct) / Decimal(100)
     checks: list[tuple[str, Decimal, float]] = []

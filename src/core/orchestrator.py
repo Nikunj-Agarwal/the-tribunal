@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -355,15 +355,21 @@ class TribunalOrchestrator:
             self._finalize_interrupted(run_id)
         self._active_tasks.clear()
 
-    def recover_interrupted_runs(self) -> list[str]:
+    def recover_interrupted_runs(self, stale_after_seconds: float = 180.0) -> list[str]:
         """Fail runs a previous process left unfinished, returning their IDs.
 
-        Assumes a single server process: another live worker's runs would also match.
+        Runs updated within ``stale_after_seconds`` are skipped, because during a deploy the
+        old process may still be executing them. A live run is updated at least once per model
+        call, and no call may take longer than 60 seconds.
         """
+        cutoff = _utcnow() - timedelta(seconds=stale_after_seconds)
         with session_scope(self._session_factory) as session:
             stale_run_ids = list(
                 session.scalars(
-                    select(RunRecord.id).where(RunRecord.status.not_in(TERMINAL_RUN_STATUSES))
+                    select(RunRecord.id).where(
+                        RunRecord.status.not_in(TERMINAL_RUN_STATUSES),
+                        RunRecord.updated_at <= cutoff,
+                    )
                 ).all()
             )
         recovered = [run_id for run_id in stale_run_ids if not self.is_run_active(run_id)]

@@ -220,8 +220,12 @@ def test_gate_b_control_states_its_cost_and_every_state_has_a_rendering(
     assert "a separate call (on most presets it uses the same model as some or all agents)" in html
     toggle = next(attrs for tag, attrs in page.tags if attrs.get("id") == "gate-b-toggle")
     assert toggle["aria-describedby"] == "gate-b-help"
+    assert "checked" not in toggle  # The free preset is the default, and it starts with audits off.
 
     script = _read_asset("app.js")
+    assert 'byId("gate-b-toggle").checked = byId("preset-select").value !== FREE_PRESET;' in script
+    assert 'byId("preset-select").addEventListener("change", handlePresetChange);' in script
+    assert "if (!state.gateBTouched) {" in script
     states = script[script.index("function gateBState") : script.index("function gateBSection")]
     named = set(re.findall(r'"(\w+)"(?=;| :)', states))
     assert {"off", "skipped", "failed", "passed", "flagged", "running", "waiting"} <= named
