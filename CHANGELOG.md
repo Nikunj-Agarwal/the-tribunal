@@ -4,7 +4,19 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
-## [1.1.0] — 2026-12-23
+## [1.1.0] — 2026-12-24
+
+### Turn 13 follow-up — 2026-12-24 00:41 IST — Live Version 2 on Railway
+#### Added
+- Clean live Version 2 run with Gate B on: `733a623b-92f7-41c6-a97d-abd6a6685f6b`, `COMPLETED`, 7 of 7 participants on 7 different LLMs, each on the first try, $0.0428. It has no HTTP 402 row.
+- Lesson 36. No code changed.
+
+#### Fixed
+- Two earlier live Version 2 runs stopped because the live OpenRouter key was almost out of credit (HTTP 402). After the owner replaced the key, **Retry Agent** and **Retry Audit** recovered both: `59fdbd00-6a8b-488e-b8be-b441984950be` ($0.0478) and `21b5125b-cf80-4057-a09b-ae525c8cbd5f` ($0.0430). Their ledgers keep the refused calls.
+
+#### Known limits
+- HTTP 402 is not retried automatically and does not move to the fallback.
+- The Gate B auditor still returns empty or cut-off replies at 6144 tokens. The clean run had one, and it recovered automatically.
 
 ### Turn 13 — 2026-12-23 23:48 IST — Version 1 and Version 2
 #### Added
