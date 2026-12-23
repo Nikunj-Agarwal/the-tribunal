@@ -4,26 +4,6 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
-### Turn 09 — 2026-12-23 00:25 IST — Nemotron Presets on NVIDIA NIM and a Paid-Preset Gate
-#### Added
-- Presets `nemotron_bolt`, `nemotron_lightning`, and `nemotron_super`: $0, NVIDIA NIM only, one Nemotron 3.5 model each (`ADR-009`).
-- NVIDIA dispatch in `src/core/openrouter.py`, with `NVIDIA_API_KEY` and `NVIDIA_BASE_URL`. A missing key fails with `MISSING_NVIDIA_API_KEY`.
-- Optional model fields: `provider`, `fallback_provider`, `reasoning_budget`, `chat_template_kwargs`, `fallback_reasoning_effort`, and `fallback_reasoning_budget`.
-- `ALLOW_PAID_PRESETS` (default `true`). `GET /api/models` reports `available` and `unavailable_reason` for each preset.
-- `nvapi-` keys are redacted from logs and errors, and `pre_commit_check` blocks them.
-- 39 tests in `tests/test_nvidia_and_presets.py`, and lesson 25.
-
-#### Changed
-- `POST /api/runs` and the retry endpoint return HTTP 400 for an unavailable preset. Without `OPENROUTER_API_KEY`, a `free` run is refused instead of created and failed.
-- The preset selector disables unavailable presets and shows why. Gate B starts off on all four free presets.
-- `smoke_openrouter` and `run_benchmarks` ask for the key that the chosen preset needs.
-- Two assertions that named the old preset list and the old Gate B rule now expect the new ones. None was removed.
-- Backfilled the Turn 8 follow-up SHAs `d2aea2c` / `9d04239`.
-
-#### Known limits
-- No live NVIDIA call has been made. Request shapes come from NVIDIA's public API reference and are tested against mocks.
-- The hosted reference for Nemotron Lightning does not list `response_format`. If NVIDIA rejects it, `nemotron_lightning` and the fallback of the other two presets fail with `HTTP_400`.
-
 ### Turn 08 follow-up — 2026-12-22 22:03 IST — Retry Empty Replies Once
 #### Changed
 - An empty HTTP 200 reply (`EMPTY_RESPONSE_CONTENT`) from the primary model is retried once on the primary, with its own `RETRIED` ledger row. A second empty reply fails loudly, and the fallback is not used.

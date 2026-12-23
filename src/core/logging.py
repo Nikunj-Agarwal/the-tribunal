@@ -17,8 +17,6 @@ _AUTH_BEARER_RE = re.compile(
 )
 _BEARER_SK_OR_RE = re.compile(r"(?i)\b(bearer\s+)(sk-or-[A-Za-z0-9._-]+)")
 _SK_OR_TOKEN_RE = re.compile(r"\bsk-or-[A-Za-z0-9._-]+")
-_NVAPI_TOKEN_RE = re.compile(r"\bnvapi-[A-Za-z0-9._-]+")
-_SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "NVIDIA_API_KEY")
 _EXCEPTION_FORMATTER = logging.Formatter()
 
 
@@ -27,9 +25,9 @@ def _get_default_repo_root() -> Path:
 
 
 def redact_secrets(text: str, extra_secrets: Sequence[str] = ()) -> str:
-    """Redact API keys, Bearer headers, and provider tokens from text.
+    """Redact API keys, Bearer headers, and OpenRouter tokens from text.
 
-    Reads the provider keys in ``_SECRET_ENV_VARS`` from ``os.environ`` dynamically on every call so
+    Reads ``OPENROUTER_API_KEY`` from ``os.environ`` dynamically on every call so
     key changes or monkeypatching in tests take effect immediately.
     """
     if not text:
@@ -38,10 +36,9 @@ def redact_secrets(text: str, extra_secrets: Sequence[str] = ()) -> str:
     result = text
     literal_secrets: list[str] = []
 
-    for env_name in _SECRET_ENV_VARS:
-        env_api_key = os.environ.get(env_name, "")
-        if len(env_api_key) >= 4 and not env_api_key.isspace():
-            literal_secrets.append(env_api_key)
+    env_api_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if len(env_api_key) >= 4 and not env_api_key.isspace():
+        literal_secrets.append(env_api_key)
 
     for secret in extra_secrets:
         if secret and not secret.isspace() and len(secret) >= 4:
@@ -55,7 +52,6 @@ def redact_secrets(text: str, extra_secrets: Sequence[str] = ()) -> str:
     result = _AUTH_BEARER_RE.sub(rf"\1{REDACTED_MARKER}", result)
     result = _BEARER_SK_OR_RE.sub(rf"\1{REDACTED_MARKER}", result)
     result = _SK_OR_TOKEN_RE.sub(REDACTED_MARKER, result)
-    result = _NVAPI_TOKEN_RE.sub(REDACTED_MARKER, result)
     return result
 
 

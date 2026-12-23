@@ -102,17 +102,10 @@ class SpendSummaryView(StrictBaseModel):
         )
 
 
-class ModelPresetView(ModelPreset):
-    """A configured preset plus whether this deployment can run it."""
-
-    available: bool
-    unavailable_reason: str | None
-
-
 class ModelsResponse(StrictBaseModel):
     """Active model routing presets, budget ceilings, and live spend summary."""
 
-    presets: dict[str, ModelPresetView]
+    presets: dict[str, ModelPreset]
     default_preset: str = "free"
     budget: BudgetConfig
     spend_summary: SpendSummaryView

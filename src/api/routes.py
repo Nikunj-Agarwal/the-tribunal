@@ -22,7 +22,6 @@ from src.api.schemas import (
     HumanJudgmentRequest,
     HumanJudgmentView,
     JudgeCardView,
-    ModelPresetView,
     ModelsResponse,
     ProtocolArtifact,
     RetryResponse,
@@ -32,12 +31,6 @@ from src.api.schemas import (
 )
 from src.core.analytics import compute_budget_metrics
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, AssetBundle
-from src.core.openrouter import (
-    API_KEY_ENV_VARS,
-    OpenRouterClient,
-    is_paid_preset,
-    preset_providers,
-)
 from src.core.orchestrator import (
     RoleNotFoundError,
     RunConflictError,
@@ -45,7 +38,7 @@ from src.core.orchestrator import (
     RunNotFoundError,
     TribunalOrchestrator,
 )
-from src.core.schemas import ChargeSheet, ModelPreset
+from src.core.schemas import ChargeSheet
 from src.core.text_safety import sanitize_text_for_db
 from src.db.models import CaseRecord
 from src.db.repository import (
@@ -63,8 +56,6 @@ STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 JUDGEABLE_RUN_STATUSES: frozenset[str] = frozenset(
     {"COMPLETED", "PARTIAL_FAILURE", "BUDGET_EXCEEDED"}
 )
-
-PAID_PRESETS_DISABLED_REASON = "Disabled in free-only deployment"
 
 router = APIRouter()
 
@@ -123,28 +114,6 @@ def _enforce_system_budget(request: Request) -> None:
                 "exceeded_caps": list(summary.exceeded_caps),
                 "spend_summary": SpendSummaryView.from_summary(summary).model_dump(mode="json"),
             },
-        )
-
-
-def _preset_unavailable_reason(request: Request, preset: ModelPreset) -> str | None:
-    """Return why this deployment cannot run ``preset``, or None when it can."""
-    if is_paid_preset(preset) and not cast(bool, request.app.state.allow_paid_presets):
-        return PAID_PRESETS_DISABLED_REASON
-    client = cast(OpenRouterClient, request.app.state.openrouter_client)
-    for provider in preset_providers(preset):
-        if not client.is_provider_configured(provider):
-            return f"{API_KEY_ENV_VARS[provider]} not configured"
-    return None
-
-
-def _enforce_preset_available(request: Request, preset_name: str) -> None:
-    """Raise HTTP 400 when a configured preset is unavailable, before writing any row."""
-    preset = _get_asset_bundle(request).models_config.data.presets.get(preset_name)
-    reason = None if preset is None else _preset_unavailable_reason(request, preset)
-    if reason is not None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Model preset {preset_name!r} is unavailable: {reason}.",
         )
 
 
@@ -299,14 +268,8 @@ async def get_models(request: Request) -> ModelsResponse:
     models_config = asset_bundle.models_config.data
     with session_scope(_get_session_factory(request)) as session:
         summary = get_spend_summary(session, models_config.budget, run_id=None)
-    presets: dict[str, ModelPresetView] = {}
-    for name, preset in models_config.presets.items():
-        reason = _preset_unavailable_reason(request, preset)
-        presets[name] = ModelPresetView(
-            **dict(preset), available=reason is None, unavailable_reason=reason
-        )
     return ModelsResponse(
-        presets=presets,
+        presets=models_config.presets,
         default_preset="free",
         budget=models_config.budget,
         spend_summary=SpendSummaryView.from_summary(summary),
@@ -373,7 +336,6 @@ async def create_run_endpoint(
                 f"available presets: {sorted(models_config.presets)}."
             ),
         )
-    _enforce_preset_available(request, payload.preset_name)
 
     _enforce_system_budget(request)
 
@@ -471,12 +433,6 @@ async def retry_agent_endpoint(
 ) -> RetryResponse:
     """Retry a single failed advocate or judge without mutating run failure provenance."""
     _enforce_rate_limit(request, request.app.state.retry_rate_limiter)
-    with session_scope(_get_session_factory(request)) as session:
-        run = get_run(session, run_id)
-        preset_name = None if run is None else run.preset_name
-    if preset_name is not None:
-        # Otherwise an older paid run could still spend money after paid presets are disabled.
-        _enforce_preset_available(request, preset_name)
     _enforce_system_budget(request)
     orchestrator = _get_orchestrator(request)
     try:

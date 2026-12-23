@@ -1,4 +1,4 @@
-"""Manual-only live smoke verification CLI (never run by pytest)."""
+"""Manual-only OpenRouter live smoke verification CLI (never run by pytest)."""
 
 from __future__ import annotations
 
@@ -12,13 +12,7 @@ from dotenv import load_dotenv
 
 from src.core.assets import load_asset_bundle, load_models_config
 from src.core.logging import configure_logging, redact_secrets
-from src.core.openrouter import (
-    API_KEY_ENV_VARS,
-    BudgetExceededError,
-    OpenRouterClient,
-    OpenRouterError,
-    preset_providers,
-)
+from src.core.openrouter import BudgetExceededError, OpenRouterClient, OpenRouterError
 from src.db.repository import (
     create_run,
     get_or_create_case,
@@ -36,22 +30,21 @@ from src.db.session import (
 
 async def _execute_smoke(preset_name: str) -> int:
     load_dotenv()
-    bundle = load_asset_bundle()
-    for provider in preset_providers(bundle.models_config.data.presets[preset_name]):
-        env_name = API_KEY_ENV_VARS[provider]
-        if not os.environ.get(env_name, "").strip():
-            print(
-                f"ERROR: {env_name} is missing. "
-                "Set it in .env or environment before running smoke_openrouter.",
-                file=sys.stderr,
-            )
-            return 1
+    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        print(
+            "ERROR: OPENROUTER_API_KEY is missing. "
+            "Set it in .env or environment before running smoke_openrouter.",
+            file=sys.stderr,
+        )
+        return 1
 
     configure_logging()
     engine = create_db_engine()
     init_db(engine)
     session_factory = create_session_factory(engine)
 
+    bundle = load_asset_bundle()
     canonical_case = bundle.canonical_case.data
     jon_role = bundle.advocates["jon_snow"].data
 
@@ -69,6 +62,7 @@ async def _execute_smoke(preset_name: str) -> int:
     client = OpenRouterClient(
         session_factory=session_factory,
         models_config=bundle.models_config.data,
+        api_key=api_key,
     )
 
     try:
@@ -137,7 +131,7 @@ async def _execute_smoke(preset_name: str) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for manual live OpenRouter smoke check."""
-    parser = argparse.ArgumentParser(description="Run one live advocate call.")
+    parser = argparse.ArgumentParser(description="Run one live OpenRouter advocate call.")
     parser.add_argument(
         "--preset",
         choices=sorted(load_models_config().data.presets),
