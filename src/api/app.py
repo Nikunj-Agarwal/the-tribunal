@@ -199,7 +199,7 @@ def create_app(
     docs_disabled = openapi_docs_disabled()
     fastapi_app = FastAPI(
         title="The Tribunal",
-        version="0.1.0",
+        version="1.0.0",
         description="Structured multi-agent moral and political inquiry API.",
         lifespan=lifespan,
         docs_url=None if docs_disabled else "/docs",

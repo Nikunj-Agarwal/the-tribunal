@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-23 15:45 IST
 - **Branch:** `turn-10-revert-nvidia-closeout` (from `main` at `eeb4289`)
-- **Commit SHA:** Revert `fcae1e4`, then the merge commit of `turn-10-revert-nvidia-closeout`
+- **Commit SHA:** `7cb618d` (merge `e448992`), revert `fcae1e4`
 
 ## 1. Functional completeness
 - Turn 9 is reverted. The app has four presets (`free`, `economy`, `frontier_judges`, `diverse_panel`), and all of them use OpenRouter.

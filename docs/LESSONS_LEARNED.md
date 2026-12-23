@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–11 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–12 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=nul` (lowercase on Windows, because pip ignores uppercase `NUL`; `/dev/null` elsewhere) and bounded timeouts (`--retries 1 --timeout 3`).
@@ -12,7 +12,7 @@ Generalizable rules distilled from Turns 1–11 of **The Tribunal**. Read this d
    Use short-lived synchronous sessions obtained from `session_factory` exclusively around discrete database reads and writes (pre-call budget checks and post-call ledger writes). Release every connection before awaiting HTTP I/O so slow or failed calls never starve connection pools or leave transactions dangling.
 
 4. **Use `Decimal` for spend-cap percentage checks and a `UTCDateTime` `TypeDecorator` across dialects.**
-   Avoid binary float rounding bugs in 80%/100% budget-cap comparisons by converting amounts via `Decimal(str(...))`. Normalize timestamps to timezone-aware UTC through a custom SQLAlchemy `TypeDecorator` so local SQLite and production Render PostgreSQL behave identically on UTC day-boundary rollups.
+   Avoid binary float rounding bugs in 80%/100% budget-cap comparisons by converting amounts via `Decimal(str(...))`. Normalize timestamps to timezone-aware UTC through a custom SQLAlchemy `TypeDecorator` so local SQLite and production PostgreSQL behave identically on UTC day-boundary rollups.
 
 5. **Keep `blind_spots` out of advocate prompts and reserve them for evaluation/auditing.**
    Always enforce `inject_blind_spots_into_prompt = false` in advocate role assets and verify it in automated asset checks. Exposing an advocate's known blind spots inside its live prompt leaks rubric criteria and weakens adversarial realism; keep them strictly for Gate B audits and offline evaluations.
@@ -85,3 +85,9 @@ Generalizable rules distilled from Turns 1–11 of **The Tribunal**. Read this d
 
 28. **Let users retry a check that failed to run, never one that gave an answer.**
     Repeating a finished audit invites asking again until the answer is favourable. Enforce the difference on the server, because a hidden button does not stop a direct request.
+
+29. **Match evidence to the system it claims to describe.**
+    An export can be valid and still come from another database. Look its run ID up on the live service, and compare ledger IDs, before calling it live evidence.
+
+30. **Compare the ledger with the provider's own meter after paid runs.**
+    A timed-out call returns no usage data, so the app records $0 while the provider may still bill it. Only an outside total can show that gap.

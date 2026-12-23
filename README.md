@@ -96,9 +96,10 @@ All automated checks run offline with zero live API calls.
 
 ## Current Build Status
 
-- **Turns 1–11 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment. Turn 9 was reverted in Turn 10 ([`ADR-009`](docs/DECISIONS.md)). Turn 11 gave Gate B a larger token budget and a restricted **Retry Audit** ([`ADR-010`](docs/DECISIONS.md)).
-- **Live evidence so far:** one full run on the live app, with the `free` preset and Gate B off. It first stopped at Stage 1, because one Advocate kept failing. After Turn 8 changed the preset ([`ADR-006`](docs/DECISIONS.md)), a retry passed and all three Judges ruled. It took 48 model calls, of which 7 produced the accepted answers, at $0. The run and its Human Judgment are stored in Neon.
-- **Not measured:** order bias, the paid presets, and Gate B on live models ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)). The project owner saw live Gate B audits fail on DeepSeek; the Turn 11 fix is tested offline only. With Gate B on, a run needs at least 14 model calls instead of 7.
+- **Turns 1–12 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment. Turn 9 was reverted in Turn 10 ([`ADR-009`](docs/DECISIONS.md)). Turn 11 gave Gate B a larger token budget and a restricted **Retry Audit** ([`ADR-010`](docs/DECISIONS.md)). Turn 12 ran the paid benchmarks and audited the docs.
+- **Live app evidence:** one full run, `071ca803-6e8f-413d-8182-1203b147c360`, with the `free` preset and Gate B off. It first stopped at Stage 1, because one Advocate kept failing. After Turn 8 changed the preset ([`ADR-006`](docs/DECISIONS.md)), a retry passed and all three Judges ruled. It took 48 model calls, of which 7 produced the accepted answers, at $0. The run and its Human Judgment are stored in Neon.
+- **Paid benchmarks (23 December, run locally, [`docs/BENCHMARK.md`](docs/BENCHMARK.md)):** `economy` with Gate B completed for $0.0140. `frontier_judges` cost $0.0760 and lost one Judge to timeouts. `diverse_panel` stopped at Stage 1 in both of its runs. No verdict changed when the briefs were reversed, in 9 `economy` pairs and 3 `frontier_judges` pairs.
+- **Still open:** the `diverse_panel` judges have never run, and no paid preset, custom charge sheet, or simulated failure has been recorded on the live app. With Gate B on, a run needs at least 14 model calls instead of 7. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Project Navigation
 
@@ -109,8 +110,8 @@ All automated checks run offline with zero live API calls.
 | [`AGENTS.md`](AGENTS.md) | Repository invariants, working protocol, and mandatory verification gate |
 | [`docs/COORDINATION_DESIGN.md`](docs/COORDINATION_DESIGN.md) | 5-part pre-orchestration multi-agent workflow, isolation boundaries, and failure policy |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-010) |
-| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–11 |
-| [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Benchmark results, what is not measured, and the commands to measure it |
+| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–12 |
+| [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Measured cost, latency, Gate A/B results, and order bias, with the limits of each |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Turn-by-turn plan synced with Checkpoint and Final deadlines |
 | [`docs/AUDIT_TRAIL.md`](docs/AUDIT_TRAIL.md) | Master turn index linking specs, decisions, verification outputs, history, and commit SHAs |
 | [`CHANGELOG.md`](CHANGELOG.md) | Chronological release and turn-level change log (IST timestamps) |

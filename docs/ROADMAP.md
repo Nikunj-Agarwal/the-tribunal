@@ -66,7 +66,7 @@
   - `diverse_panel` preset: seven vendors plus a separate auditor (stage 3 of the 1 → 2 → 7 model ladder).
   - 429 jitter now also applies to `Retry-After` waits.
   - `src/scripts/run_benchmarks.py`: `order-bias` and `presets` experiments with `--dry-run` and `--max-calls`. `218 passed`, zero warnings.
-  - `docs/BENCHMARK.md`: the one live `free` run was partial (12 calls, 9 x HTTP 429, 1 verdict). Order bias and all paid presets are still **not measured**.
+  - `docs/BENCHMARK.md`: the one live `free` run was partial (12 calls, 9 x HTTP 429, 1 verdict). Order bias and all paid presets were **not measured** until Turn 12.
   - Backfilled Turn 5 SHAs `b58e19d` / `43c0126`.
   - **Whole-Codebase Decay Audit (done before merge):** a read-only Critic pass returned `FIX_FIRST`. Its 7 fixes and 4 small cleanups are applied; the deferred items are listed under Turn 7.
 
@@ -82,17 +82,17 @@
     - [x] Reject NUL (`\u0000`) in `ChargeSheet` text. SQLite accepts it, but PostgreSQL refuses it.
     - [x] Make startup recovery skip recently updated runs, so an overlapping deploy cannot fail a live run.
     - [x] Set a database `connect_timeout`, and compute spend with SQL `SUM` instead of loading every ledger row.
-    - [ ] Measure the real proxy hop count on the live host. `render.yaml` assumes `TRUSTED_PROXY_HOPS=1`; if that is too low, visitors share one rate limit.
+    - [ ] Measure the real proxy hop count on the live host. `render.yaml` assumes `TRUSTED_PROXY_HOPS=1`; if that is too low, visitors share one rate limit. *Open: it needs access to the Railway service, and nothing public shows it.*
     - [x] Send a strict CSP, disable `/docs` (it loads a CDN), and set `Cache-Control` on `/static`.
-    - [ ] Record the reservation cost, not `$0`, for a paid call that times out.
-    - [ ] Use per-model fallback prices when a paid model omits `usage.cost`.
+    - [ ] Record the reservation cost, not `$0`, for a paid call that times out. *Deferred: it changes ledger accounting. Four such calls in Turn 12 were recorded at $0.*
+    - [ ] Use per-model fallback prices when a paid model omits `usage.cost`. *Deferred: every answered paid call in Turn 12 returned a cost, so the fallback was not needed.*
     - [x] Verify the Protocol and Budget JSON downloads as real files in a browser.
   - [x] Deployed to Railway with Neon PostgreSQL.
   - **Live site checks:**
     - [x] A complete run through all 3 judges. Run `071ca803-6e8f-413d-8182-1203b147c360` finished on 22 Dec at 22:11 IST: `free` preset, Gate B off, 7 of 7 agents passed, 48 ledger rows, $0.
     - [x] Persistence of a Human Judgment. The one saved on that run at 22:12 IST was still returned by the live API on 23 Dec, after the Turn 9 deploy.
-    - [ ] A custom charge sheet.
-    - [ ] A simulated Judge B failure.
+    - [ ] A custom charge sheet. *Open on the live site: the live API has no such run. A saved export shows it working on another instance: run `474ead55-ddd0-4ca3-ada1-f3cc0e92cf05`, case `TRB-BC-001`, `COMPLETED`, $0.0121.*
+    - [ ] A simulated Judge B failure. *Open on the live site for the same reason. Saved exports show failure and recovery on another instance: runs `57ea30ab-4bcd-4c88-850c-a5180ead6a0a` and `474ead55-ddd0-4ca3-ada1-f3cc0e92cf05`.*
 
 - [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Commit `0008f9e`, merge `96d7e5a`)*
   - `free` preset: `openrouter/free` first, `z-ai/glm-5.3:free` as the fallback, with per-preset timeouts of 75s / 75s / 60s (`ADR-006` addendum). The first live run had 27 of 27 GLM calls refused.
@@ -102,7 +102,7 @@
   - **Close-out checks:**
     - [x] A live run with the new settings (see the live site checks under Turn 7).
     - [x] Fresh-clone setup check, run on 23 Dec at `fcae1e4` in a new folder with a new Python 3.12.9 environment: `pip install -e ".[dev]"` succeeded, all 261 tests passed with zero warnings, and `validate_assets` passed 9 of 9. The clone was then deleted.
-    - [ ] A final Git tag.
+    - [ ] A final Git tag. *`v1.0.0` goes on the Turn 12 merge commit once every gate passes, so this file cannot confirm it. Check with `git ls-remote --tags origin`.*
 
 - [x] **Turn 9 — Nemotron Presets on NVIDIA NIM & Paid-Preset Gate** *(Commit `136aa8b`, merge `eeb4289`; **reverted in Turn 10**)*
   - Three $0 NVIDIA NIM presets and an `ALLOW_PAID_PRESETS` switch. Neither is in the current code, and the open tasks for them are dropped (`ADR-009`).
@@ -115,5 +115,14 @@
 - [x] **Turn 11 — Gate B Token Budget, Status Pill & Restricted Audit Retry** *(Commit `1329a21`, merge `035bccb`)*
   - Gate B gets `max_tokens: 6144` and 60s on every preset, one reasoning control per request, and `finish_reason` in its errors (`ADR-010`).
   - Run-header Gate B status, a Past Runs badge, and **Retry Audit** for audits that failed to execute. `294 passed`, zero warnings.
-  - [ ] Confirm the new budget with a live Gate B run on a paid preset.
+  - [x] Confirm the new budget with a live Gate B run on a paid preset. Done with real model calls on `economy`: all 7 audits finished in local run `b1fc2e38-0dc8-4115-ac54-2fe42a850e9d` (3 clean, 4 flagged) and in saved export `6db43b9f-ce1b-4ae0-b274-0f7871d7300c` (1 clean, 6 flagged). Neither is on the live site.
   - [x] Add the Retry Audit control and the header status to `DESIGN_SPEC.md` (approved by the owner after the merge).
+
+- [x] **Turn 12 — Paid Benchmarks & v1.0.0 Audit** *(Commit `833ccef`)*
+  - `docs/BENCHMARK.md`: paid preset comparison with Gate B on, and order bias on `economy` and `frontier_judges`. $0.3021 in the ledger, 72 calls, no cap reached.
+  - Checked the live app and four saved exports. The live database holds only run `071ca803-6e8f-413d-8182-1203b147c360`; the four exported runs return 404 there.
+  - Full documentation audit, and version `1.0.0` in `pyproject.toml` and the API. `294 passed`, zero warnings.
+  - **Open:**
+    - [ ] A `diverse_panel` run that reaches the judges. *Both live runs stopped at Stage 1 (`ADR-008`).*
+    - [ ] A `frontier_judges` run with all three rulings. *Judge A timed out on both models.*
+    - [ ] Raise the advocate token limit on DeepSeek. *Four advocate replies in Turn 12 ran out at 4,096 tokens; all recovered on retry.*

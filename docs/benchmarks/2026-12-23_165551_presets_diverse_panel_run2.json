@@ -1,0 +1,152 @@
+{
+  "experiment": "presets",
+  "header": {
+    "is_measurement": true,
+    "generated_at_ist": "2026-12-23T16:58:03+05:30",
+    "max_calls": 56,
+    "http_calls_dispatched": 6,
+    "stopped_early": null
+  },
+  "repeats": 1,
+  "presets": [
+    {
+      "preset": "diverse_panel",
+      "run_ids": [
+        "cc113f3b-005a-4ed1-9716-99e92859dd63"
+      ],
+      "run_statuses": [
+        "FAILED_STAGE_1"
+      ],
+      "agents_called": 4,
+      "gate_a_passed_first_attempt": 3,
+      "gate_a_passed_after_retry": 0,
+      "gate_a_failed": 0,
+      "failed_before_gate_a": 1,
+      "gate_b_passed": 0,
+      "gate_b_flagged": 0,
+      "gate_b_failed": 0,
+      "gate_b_flags_by_check": {},
+      "agent_latency": {
+        "latencies_ms": [
+          7239,
+          7258,
+          13733,
+          40523,
+          45001,
+          45004
+        ],
+        "min_ms": 7239,
+        "median_ms": 27128.0,
+        "p95_ms": 45003.25,
+        "max_ms": 45004
+      },
+      "audit_latency": {
+        "latencies_ms": [],
+        "min_ms": null,
+        "median_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      },
+      "agent_cost_usd": 0.009073,
+      "audit_cost_usd": 0.0,
+      "call_errors": {
+        "INVALID_JSON": 1,
+        "OPENROUTER_TIMEOUT": 2
+      },
+      "models_served": {
+        "daenerys_targaryen": [
+          "z-ai/glm-5.3"
+        ],
+        "grey_worm": [
+          "minimax/minimax-m3.1-flash"
+        ],
+        "jon_snow": [
+          "mistralai/mistral-5-flash"
+        ],
+        "tyrion_lannister": [
+          "qwen/qwen3.8-flash"
+        ]
+      },
+      "calls": [
+        {
+          "ledger_id": 80,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "daenerys_targaryen",
+          "model_id": "z-ai/glm-5.3",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2113,
+          "tokens_out": 1382,
+          "cost_usd": 0.0058935,
+          "latency_ms": 7239,
+          "created_at": "2026-12-23T11:26:00.513379Z"
+        },
+        {
+          "ledger_id": 81,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "grey_worm",
+          "model_id": "minimax/minimax-m3.1-flash",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2262,
+          "tokens_out": 765,
+          "cost_usd": 0.00036831,
+          "latency_ms": 7258,
+          "created_at": "2026-12-23T11:26:00.676283Z"
+        },
+        {
+          "ledger_id": 82,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "jon_snow",
+          "model_id": "mistralai/mistral-5-flash",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2166,
+          "tokens_out": 2131,
+          "cost_usd": 0.000541832,
+          "latency_ms": 13733,
+          "created_at": "2026-12-23T11:26:06.562274Z"
+        },
+        {
+          "ledger_id": 84,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "tyrion_lannister",
+          "model_id": "qwen/qwen3.8-flash",
+          "status": "RETRIED",
+          "error_code": "INVALID_JSON",
+          "tokens_in": 2299,
+          "tokens_out": 4094,
+          "cost_usd": 0.00226903,
+          "latency_ms": 40523,
+          "created_at": "2026-12-23T11:26:33.620990Z"
+        },
+        {
+          "ledger_id": 87,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "tyrion_lannister",
+          "model_id": "qwen/qwen3.8-flash",
+          "status": "RETRIED",
+          "error_code": "OPENROUTER_TIMEOUT",
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cost_usd": 0.0,
+          "latency_ms": 45001,
+          "created_at": "2026-12-23T11:27:18.630275Z"
+        },
+        {
+          "ledger_id": 89,
+          "run_id": "cc113f3b-005a-4ed1-9716-99e92859dd63",
+          "role_id": "tyrion_lannister",
+          "model_id": "qwen/qwen3.7-plus",
+          "status": "FAILED",
+          "error_code": "OPENROUTER_TIMEOUT",
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cost_usd": 0.0,
+          "latency_ms": 45004,
+          "created_at": "2026-12-23T11:28:03.641546Z"
+        }
+      ]
+    }
+  ]
+}
