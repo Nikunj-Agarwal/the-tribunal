@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–12 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–13 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=nul` (lowercase on Windows, because pip ignores uppercase `NUL`; `/dev/null` elsewhere) and bounded timeouts (`--retries 1 --timeout 3`).
@@ -94,3 +94,15 @@ Generalizable rules distilled from Turns 1–12 of **The Tribunal**. Read this d
 
 31. **Run paid checks one at a time when the balance is low.**
     OpenRouter counts calls in flight against the remaining credit, so parallel runs can get HTTP 402 before the money is spent. The app's own caps do not see the provider's balance.
+
+32. **Apply a "same" or "different" rule to fallbacks, not only to primaries.**
+    A setup can meet the rule on paper and break it on the first timeout. List every model a role can reach, check the whole set for collisions, and enforce that in the config validator.
+
+33. **Change the control when you change the experiment.**
+    Raising limits on one side of a comparison adds a second difference. Give both sides the same settings, measure both again, and compare the actual request bodies in a test.
+
+34. **A router is not a model.**
+    One slug such as `openrouter/free` can be answered by several LLMs in one run. Before claiming "same model", read the model that answered from the ledger, not the slug that was requested.
+
+35. **Choose models with the real prompt and the real validator.**
+    Uptime and supported parameters did not show that one model took 46 s or that another kept missing a word limit. A few cents of single, unretried calls did.

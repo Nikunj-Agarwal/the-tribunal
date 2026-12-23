@@ -125,6 +125,11 @@
   - **Follow-up** *(Commit `6913f21`, tag `v1.0.1`)*: ran the three missing live checks listed under Turn 7. Docs only.
   - Full documentation audit, and version `1.0.0` in `pyproject.toml` and the API. `294 passed`, zero warnings.
   - **Open:**
-    - [ ] A `diverse_panel` run that reaches the judges. *Both live runs stopped at Stage 1 (`ADR-008`).*
+    - [x] A `diverse_panel` run that reaches the judges. *Done in Turn 13 with a new lineup (`ADR-011`).*
     - [ ] A `frontier_judges` run with all three rulings. *Judge A timed out on both models.*
-    - [ ] Raise the advocate token limit on DeepSeek. *Four advocate replies in Turn 12 ran out at 4,096 tokens; all recovered on retry.*
+    - [x] Raise the advocate token limit on DeepSeek. *Done in Turn 13 for `economy`; `frontier_judges` keeps 4,096.* *Four advocate replies in Turn 12 ran out at 4,096 tokens; all recovered on retry.*
+
+- [x] **Turn 13 — Two Versions: One LLM vs. Seven LLMs** *(Commit `2ea4ae4`)*
+  - Version 1 is `economy` and Version 2 is `diverse_panel`, labelled in the picker, the run header, and Past Runs. Only the models differ, and `validate_assets` enforces it.
+  - New Version 2 lineup with 14 non-colliding models (`ADR-011`). Both measured runs completed with 7 of 7 participants passing on the first try. `299 passed`, zero warnings.
+  - `docs/BENCHMARK.md`: Version 1 vs. Version 2 comparison and order bias on both.

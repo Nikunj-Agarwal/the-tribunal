@@ -31,6 +31,11 @@ const JUDGE_SECTION_ORDER = [
 const RUN_STREAM_EVENTS = ["run_status", "agent_status", "gate_b_result", "run_terminal"];
 const GATE_B_LEDGER_SUFFIX = ":gate_b";
 const FREE_PRESET = "free";
+// The asset pack's two versions. validate_assets enforces these model counts in config.
+const PRESET_VERSIONS = {
+  economy: { name: "Version 1", llms: 1 },
+  diverse_panel: { name: "Version 2", llms: 7 }
+};
 
 const ACTIVE_AGENT_STATUSES = ["RUNNING", "VALIDATING", "RETRYING"];
 const MAX_GATE_A_RETRIES = 2;
@@ -377,8 +382,28 @@ async function refreshSpend() {
 }
 
 function renderPresetDescription() {
-  const preset = state.models ? state.models.presets[byId("preset-select").value] : null;
+  const name = byId("preset-select").value;
+  const preset = state.models ? state.models.presets[name] : null;
+  const cue = versionCue(name);
+  byId("preset-version").textContent = cue;
+  byId("preset-version").hidden = cue === "";
   byId("preset-description").textContent = preset ? preset.description : "";
+}
+
+/**
+ * Name the version a preset implements, or "" for presets that are neither. Once all 7
+ * participants have answered, the count comes from the models that actually answered.
+ */
+function versionCue(presetName, detail = null) {
+  const version = Object.hasOwn(PRESET_VERSIONS, presetName) ? PRESET_VERSIONS[presetName] : null;
+  if (version === null) {
+    return "";
+  }
+  let llms = version.llms;
+  if (detail && allCards(detail).every((card) => card.status === "PASSED" && card.model_id)) {
+    llms = new Set(allCards(detail).map((card) => card.model_id)).size;
+  }
+  return `${version.name} · ${llms} ${llms === 1 ? "LLM" : "LLMs"}`;
 }
 
 // Audits double the calls of a run, so they start off where requests are rationed.
@@ -1108,6 +1133,7 @@ function renderRunHeader(detail) {
     `Started ${formatTime(detail.created_at)}`
   ];
   const gateB = gateBSummary(detail);
+  const version = versionCue(detail.preset_name, detail);
   if (detail.simulate_failure_role) {
     meta.push(`Failure test: ${roleLabel(detail.simulate_failure_role)}`);
   }
@@ -1122,6 +1148,7 @@ function renderRunHeader(detail) {
         className: `status-badge ${failed ? "is-failed" : ""}`,
         text: RUN_STATUS_LABELS[detail.status] || detail.status
       }),
+      version ? el("span", { className: "gate-badge gate-pill", text: version }) : null,
       el("span", { className: `gate-badge gate-pill is-${gateB.kind}`, text: gateB.text }),
       el("code", { text: detail.run_id })
     ),
@@ -2224,10 +2251,11 @@ async function openArchive() {
             el("span", {
               className: "muted",
               text: [
+                versionCue(run.preset_name),
                 run.preset_name,
                 formatUsd(run.total_cost_usd),
                 formatTime(run.created_at)
-              ].join(" · ")
+              ].filter(Boolean).join(" · ")
             })
           )
         )

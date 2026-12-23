@@ -61,7 +61,7 @@ from src.db import (
 )
 from src.scripts import run_benchmarks
 from src.scripts.run_benchmarks import OrderTrial, compare_orders, load_briefs_fixture
-from src.scripts.validate_assets import check_model_presets
+from src.scripts.validate_assets import check_model_presets, participant_selections
 
 SECRET = "sk-or-v1-abcdef0123456789abcdef"
 PROMPT_RE = re.compile(r"(PROFILE|AUDITED ROLE) \(([a-z_]+) ")
@@ -1283,6 +1283,83 @@ def test_preset_checks_reject_a_broken_panel_and_misspelled_overrides(assets: As
         "missing required presets": good.model_copy(
             update={"presets": {k: v for k, v in good.presets.items() if k != "diverse_panel"}}
         ),
+    }
+    for message, config in broken.items():
+        with pytest.raises(ValueError, match=message):
+            check_model_presets(config)
+
+
+def test_version_1_uses_one_llm_for_all_seven_participants(assets: AssetBundle) -> None:
+    version_1 = participant_selections(assets.models_config.data.presets["economy"])
+    assert set(version_1) == set(ALL_ROLE_IDS)
+    unique_participant_models = {s.primary for s in version_1.values()}
+    assert len(unique_participant_models) == 1
+    # A fallback must not bring in a second LLM either.
+    assert {s.fallback for s in version_1.values()} == unique_participant_models
+
+
+def test_version_2_uses_seven_llms_with_no_fallback_collisions(assets: AssetBundle) -> None:
+    preset = assets.models_config.data.presets["diverse_panel"]
+    version_2 = participant_selections(preset)
+    assert set(version_2) == set(ALL_ROLE_IDS)
+    unique_participant_models = {s.primary for s in version_2.values()}
+    assert len(unique_participant_models) == 7
+    # 14 different slugs: any mix of primaries and fallbacks still gives 7 different LLMs.
+    every_slug = [slug for s in version_2.values() for slug in (s.primary, s.fallback)]
+    assert len(set(every_slug)) == len(every_slug) == 14
+    assert not {preset.gate_b_auditor.primary, preset.gate_b_auditor.fallback} & set(every_slug)
+
+
+async def test_versions_send_identical_requests_apart_from_the_participant_model(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    requests: dict[str, dict[str, dict[str, Any]]] = {}
+    for preset_name in ("economy", "diverse_panel"):
+        detail, calls = await _run(
+            assets, memory_db, lambda _: _reply(_audit_reply()), preset_name=preset_name
+        )
+        assert detail["status"] == "COMPLETED"
+        assert len(calls) == 14
+        requests[preset_name] = {
+            f"{call.role_id}:{'audit' if call.is_audit else 'agent'}": call.body for call in calls
+        }
+    version_1, version_2 = requests["economy"], requests["diverse_panel"]
+    assert version_1.keys() == version_2.keys()
+    assert len(version_1) == 14
+    for key, body in version_1.items():
+        other = version_2[key]
+        if key.endswith(":audit"):
+            assert body == other  # Same auditor, same prompt, same limits.
+        else:
+            # Prompts, temperature, token limit, effort and output format all match.
+            assert body["model"] != other["model"]
+            assert {**body, "model": ""} == {**other, "model": ""}
+
+
+def test_preset_checks_reject_any_break_between_the_two_versions(assets: AssetBundle) -> None:
+    good = assets.models_config.data
+    economy, panel = good.presets["economy"], good.presets["diverse_panel"]
+    jon, kant = panel.role_overrides["jon_snow"], panel.role_overrides["judge_a_kant"]
+    auditor = panel.gate_b_auditor
+
+    def _with(name: str, **update: Any) -> ModelsConfig:
+        preset = good.presets[name].model_copy(update=update)
+        return good.model_copy(update={"presets": {**good.presets, name: preset}})
+
+    def _jon(**update: Any) -> ModelsConfig:
+        changed = {**panel.role_overrides, "jon_snow": jon.model_copy(update=update)}
+        return _with("diverse_panel", role_overrides=changed)
+
+    second_llm = economy.judge.model_copy(update={"fallback": auditor.fallback})
+    broken = {
+        "Version 1 must use one LLM": _with("economy", judge=second_llm),
+        "can both use": _jon(fallback=kant.primary),
+        "both use": _jon(fallback=kant.fallback),
+        "auditor must not share": _jon(fallback=auditor.fallback),
+        "same Gate B auditor": _with(
+            "economy", gate_b_auditor=auditor.model_copy(update={"max_tokens": 4096})
+        ),
+        "jon_snow: only the model may differ": _jon(timeout_s=45),
     }
     for message, config in broken.items():
         with pytest.raises(ValueError, match=message):

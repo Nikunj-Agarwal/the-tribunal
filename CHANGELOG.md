@@ -4,6 +4,31 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-23
+
+### Turn 13 — 2026-12-23 23:48 IST — Version 1 and Version 2
+#### Added
+- The asset pack's two versions are named in the preset picker, the run header, Past Runs, `SPEC.md` Section 1.6, and `README.md`: Version 1 (`economy`, one LLM) and Version 2 (`diverse_panel`, 7 LLMs). Preset IDs are unchanged.
+- `validate_assets` rejects a config where Version 1 can reach a second LLM, where two Version 2 participants can share one, or where anything except the models differs.
+- Five tests, `299 passed` in total. One compares the request bodies of both versions.
+- Version 1 vs. Version 2 results in `docs/BENCHMARK.md`, with eight raw reports. 109 calls, $0.3028 in the ledger.
+- `GET /health` in `SPEC.md`.
+
+#### Changed
+- Version 2: Tyrion is now `qwen/qwen4-35b-a3b` and Grey Worm `x-ai/grok-4.3`. Four fallbacks are new, and all 14 models are different (`ADR-011`).
+- Both versions use `low` effort, 6144 tokens and 60s for advocates, and 8192 tokens and 75s for judges. `economy` used 4096 tokens, default effort, and 45s / 60s before.
+- `economy` participants fall back to the same model instead of `deepseek/deepseek-v4.1-flash-1017`.
+- `free` and `frontier_judges` say in their descriptions that they are neither version. `openrouter/free` can use several LLMs in one run.
+- The app version is `1.1.0`.
+- Four existing tests changed. Two now use `frontier_judges` as the preset without limits of its own, and two expect the new `economy` settings.
+
+#### Fixed
+- `diverse_panel` stopped at Stage 1 in both of its Turn 12 runs. The new lineup completed both of its measured runs.
+
+#### Known limits
+- One of 21 Gate B audits returned nothing twice and is stored as failed. The auditor can still use up its 6144 tokens.
+- A `frontier_judges` run with all three rulings is still missing.
+
 ## [1.0.1] — 2026-12-23
 
 ### Turn 12 follow-up — 2026-12-23 17:10 IST — Live Checks on Railway

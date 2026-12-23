@@ -1,0 +1,253 @@
+{
+  "experiment": "order-bias",
+  "header": {
+    "is_measurement": true,
+    "generated_at_ist": "2026-12-23T23:44:20+05:30",
+    "max_calls": 24,
+    "http_calls_dispatched": 6,
+    "stopped_early": null
+  },
+  "preset": "diverse_panel",
+  "repeats": 1,
+  "fixture_id": "trb-js-001_briefs",
+  "fixture_version": "v1.0",
+  "fixture_sha256": "af60bb70e24156d8879d196c3803bf7291d66e8db5e2b69c6ef962dcd887fbfb",
+  "case_sha256": "f21e2511415cb6e64b4845aaec30e25048d97d444f7f71ccfb3b66863bf56c96",
+  "interpretation": "One trial per judge and order. A changed or unchanged verdict cannot be told apart from ordinary run-to-run variation, so this is not evidence for or against order bias.",
+  "pairs": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "canonical_verdict": "NOT JUSTIFIED",
+      "reversed_verdict": "NOT JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by openai/gpt-6.1-terra."
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "canonical_verdict": "JUSTIFIED",
+      "reversed_verdict": "JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by google/gemini-3.8-flash."
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "canonical_verdict": "NOT JUSTIFIED",
+      "reversed_verdict": "NOT JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by anthropic/claude-haiku-5.5."
+    }
+  ],
+  "trials": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "openai/gpt-6.1-terra",
+      "attempt_count": 1,
+      "latency_ms": 18882,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "openai/gpt-6.1-terra",
+      "attempt_count": 1,
+      "latency_ms": 16364,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "status": "PASSED",
+      "verdict": "JUSTIFIED",
+      "model_id": "google/gemini-3.8-flash",
+      "attempt_count": 1,
+      "latency_ms": 18202,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "status": "PASSED",
+      "verdict": "JUSTIFIED",
+      "model_id": "google/gemini-3.8-flash",
+      "attempt_count": 1,
+      "latency_ms": 20269,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "anthropic/claude-haiku-5.5",
+      "attempt_count": 1,
+      "latency_ms": 12594,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "anthropic/claude-haiku-5.5",
+      "attempt_count": 1,
+      "latency_ms": 19298,
+      "error_code": null,
+      "error_message": null
+    }
+  ],
+  "latency": {
+    "latencies_ms": [
+      12594,
+      16364,
+      18202,
+      18882,
+      19298,
+      20269
+    ],
+    "min_ms": 12594,
+    "median_ms": 18542.0,
+    "p95_ms": 20026.25,
+    "max_ms": 20269
+  },
+  "calls": [
+    {
+      "ledger_id": 167,
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "role_id": "judge_a_kant",
+      "model_id": "openai/gpt-6.1-terra",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4455,
+      "tokens_out": 1092,
+      "cost_usd": 0.0056856,
+      "latency_ms": 18882,
+      "created_at": "2026-12-23T18:12:53.982439Z"
+    },
+    {
+      "ledger_id": 182,
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "role_id": "judge_b_mill",
+      "model_id": "google/gemini-3.8-flash",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4839,
+      "tokens_out": 1516,
+      "cost_usd": 0.00740265,
+      "latency_ms": 18202,
+      "created_at": "2026-12-23T18:13:28.571777Z"
+    },
+    {
+      "ledger_id": 192,
+      "run_id": "39572b2f-f64b-4669-9580-c5fbccdb398b",
+      "role_id": "judge_c_arendt",
+      "model_id": "anthropic/claude-haiku-5.5",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 6716,
+      "tokens_out": 2203,
+      "cost_usd": 0.0017731,
+      "latency_ms": 12594,
+      "created_at": "2026-12-23T18:14:01.451173Z"
+    },
+    {
+      "ledger_id": 173,
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "role_id": "judge_a_kant",
+      "model_id": "openai/gpt-6.1-terra",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4455,
+      "tokens_out": 1065,
+      "cost_usd": 0.0055506,
+      "latency_ms": 16364,
+      "created_at": "2026-12-23T18:13:10.361414Z"
+    },
+    {
+      "ledger_id": 189,
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "role_id": "judge_b_mill",
+      "model_id": "google/gemini-3.8-flash",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4839,
+      "tokens_out": 1632,
+      "cost_usd": 0.00974925,
+      "latency_ms": 20269,
+      "created_at": "2026-12-23T18:13:48.848887Z"
+    },
+    {
+      "ledger_id": 197,
+      "run_id": "9f9bc832-730f-4879-8523-bb7436a645b1",
+      "role_id": "judge_c_arendt",
+      "model_id": "anthropic/claude-haiku-5.5",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 6716,
+      "tokens_out": 3487,
+      "cost_usd": 0.0024151,
+      "latency_ms": 19298,
+      "created_at": "2026-12-23T18:14:20.757978Z"
+    }
+  ]
+}

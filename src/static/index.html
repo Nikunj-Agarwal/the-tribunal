@@ -65,7 +65,10 @@
           <form id="run-form" class="run-form" novalidate>
             <div class="field">
               <label class="field-label" for="preset-select">Model preset</label>
-              <select id="preset-select" aria-describedby="preset-description"></select>
+              <select id="preset-select" aria-describedby="preset-version preset-description"></select>
+              <p>
+                <span id="preset-version" class="gate-badge gate-pill" hidden></span>
+              </p>
               <p id="preset-description" class="muted"></p>
             </div>
 
