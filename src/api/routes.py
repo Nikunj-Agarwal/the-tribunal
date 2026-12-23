@@ -32,6 +32,7 @@ from src.api.schemas import (
 from src.core.analytics import compute_budget_metrics
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, AssetBundle
 from src.core.orchestrator import (
+    AuditAlreadyCompletedError,
     RoleNotFoundError,
     RunConflictError,
     RunEventBus,
@@ -95,19 +96,28 @@ def _enforce_rate_limit(request: Request, limiter: SlidingWindowRateLimiter) -> 
         )
 
 
-def _enforce_system_budget(request: Request) -> None:
-    """Raise HTTP 402 when a daily or lifetime cap is spent, before writing any row."""
+def _enforce_budget(request: Request, *, run_id: str | None = None) -> None:
+    """Raise HTTP 402 when a cap is spent, before writing any row.
+
+    Covers the daily and lifetime caps, plus the run cap when ``run_id`` is given.
+    """
     budget = _get_asset_bundle(request).models_config.data.budget
     with session_scope(_get_session_factory(request)) as session:
-        summary = get_spend_summary(session, budget, run_id=None)
+        summary = get_spend_summary(session, budget, run_id=run_id)
     if summary.cap_exceeded:
+        run_spend = (
+            f"run=${summary.run_spend_usd:.4f}/${summary.max_run_cost_usd:.4f}, "
+            if run_id is not None
+            else ""
+        )
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
                 "error_code": "BUDGET_EXCEEDED",
                 "message": (
-                    f"System budget cap exceeded for {list(summary.exceeded_caps)} "
-                    f"(daily=${summary.daily_spend_usd:.4f}/${summary.daily_system_cap_usd:.4f}, "
+                    f"{'System budget' if run_id is None else 'Budget'} cap exceeded for "
+                    f"{list(summary.exceeded_caps)} ({run_spend}"
+                    f"daily=${summary.daily_spend_usd:.4f}/${summary.daily_system_cap_usd:.4f}, "
                     f"lifetime=${summary.lifetime_spend_usd:.4f}/"
                     f"${summary.lifetime_system_cap_usd:.4f})."
                 ),
@@ -337,7 +347,7 @@ async def create_run_endpoint(
             ),
         )
 
-    _enforce_system_budget(request)
+    _enforce_budget(request)
 
     orchestrator = _get_orchestrator(request)
     run_id = orchestrator.initialize_run(
@@ -433,7 +443,7 @@ async def retry_agent_endpoint(
 ) -> RetryResponse:
     """Retry a single failed advocate or judge without mutating run failure provenance."""
     _enforce_rate_limit(request, request.app.state.retry_rate_limiter)
-    _enforce_system_budget(request)
+    _enforce_budget(request)
     orchestrator = _get_orchestrator(request)
     try:
         orchestrator.retry_agent(run_id, role_id)
@@ -448,6 +458,30 @@ async def retry_agent_endpoint(
             detail=str(exc),
         ) from exc
     return RetryResponse(run_id=run_id, role_id=role_id, status="QUEUED")
+
+
+@router.post(
+    "/api/runs/{run_id}/retry-audit/{role_id}",
+    response_model=RetryResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_audit_endpoint(
+    run_id: str,
+    role_id: str,
+    request: Request,
+) -> RetryResponse:
+    """Repeat one Gate B audit that failed to execute. A completed audit returns HTTP 400."""
+    _enforce_rate_limit(request, request.app.state.retry_rate_limiter)
+    _enforce_budget(request, run_id=run_id)
+    try:
+        _get_orchestrator(request).retry_audit(run_id, role_id)
+    except (RunNotFoundError, RoleNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AuditAlreadyCompletedError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RunConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return RetryResponse(run_id=run_id, role_id=role_id, status="RUNNING_GATE_B")
 
 
 @router.post("/api/runs/{run_id}/human-judgment", response_model=HumanJudgmentView)

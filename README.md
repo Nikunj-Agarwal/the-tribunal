@@ -26,7 +26,7 @@
    - Both views download as JSON.
 4. **Record Your Final Judgment** once the Judges have finished, then reload the page. The run and your judgment come back from the database (PostgreSQL on the live app, SQLite locally).
 
-> **Free models are unreliable.** A real agent failure shows its exact error, and **Retry Agent** reruns only that agent. OpenRouter allows about 50 free requests a day without credits, shared by everyone using the live app.
+> **Free models are unreliable.** A real agent failure shows its exact error, and **Retry Agent** reruns only that agent. **Retry Audit** does the same for a Gate B audit that failed to run; a finished audit cannot be repeated. OpenRouter allows about 50 free requests a day without credits, shared by everyone using the live app.
 
 ## Live Stack
 
@@ -35,7 +35,7 @@
 | Web app | Railway, built from the [`Dockerfile`](Dockerfile), one worker, Serverless scale-to-zero |
 | Database | Neon PostgreSQL through `DATABASE_URL`, so runs survive restarts and deploys |
 | Models | OpenRouter. The default `free` preset uses `openrouter/free`, then `z-ai/glm-5.3:free` as the fallback |
-| Gate B audit | Off by default on `free` to save requests. One click on its checkbox turns it on |
+| Gate B audit | Off by default on `free` to save requests. One click on its checkbox turns it on. The run header shows its progress and results |
 
 ## Prerequisites & Installation
 
@@ -85,7 +85,7 @@ All automated checks run offline with zero live API calls.
 | Check | Windows PowerShell | macOS / Linux |
 | --- | --- | --- |
 | Validate canonical case & role assets | `.venv\Scripts\python.exe -m src.scripts.validate_assets` | `.venv/bin/python -m src.scripts.validate_assets` |
-| Run offline test suite (261 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
+| Run offline test suite (294 tests) | `.venv\Scripts\python.exe -m pytest -v` | `.venv/bin/python -m pytest -v` |
 | Run type checker (`mypy --strict`) | `.venv\Scripts\python.exe -m mypy --strict src` | `.venv/bin/python -m mypy --strict src` |
 | Run linter (`ruff`) | `.venv\Scripts\python.exe -m ruff check src tests` | `.venv/bin/python -m ruff check src tests` |
 | Run staged secret & hygiene gate | `.venv\Scripts\python.exe -m src.scripts.pre_commit_check` | `.venv/bin/python -m src.scripts.pre_commit_check` |
@@ -96,9 +96,9 @@ All automated checks run offline with zero live API calls.
 
 ## Current Build Status
 
-- **Turns 1–10 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment. Turn 9 was reverted in Turn 10 ([`ADR-009`](docs/DECISIONS.md)).
+- **Turns 1–11 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment. Turn 9 was reverted in Turn 10 ([`ADR-009`](docs/DECISIONS.md)). Turn 11 gave Gate B a larger token budget and a restricted **Retry Audit** ([`ADR-010`](docs/DECISIONS.md)).
 - **Live evidence so far:** one full run on the live app, with the `free` preset and Gate B off. It first stopped at Stage 1, because one Advocate kept failing. After Turn 8 changed the preset ([`ADR-006`](docs/DECISIONS.md)), a retry passed and all three Judges ruled. It took 48 model calls, of which 7 produced the accepted answers, at $0. The run and its Human Judgment are stored in Neon.
-- **Not measured:** order bias, the paid presets, and Gate B on live models ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)). With Gate B on, a run needs at least 14 model calls instead of 7.
+- **Not measured:** order bias, the paid presets, and Gate B on live models ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)). The project owner saw live Gate B audits fail on DeepSeek; the Turn 11 fix is tested offline only. With Gate B on, a run needs at least 14 model calls instead of 7.
 
 ## Project Navigation
 
@@ -108,8 +108,8 @@ All automated checks run offline with zero live API calls.
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | UI flow, information hierarchy, unmerged 3-column verdict layout, and failure states |
 | [`AGENTS.md`](AGENTS.md) | Repository invariants, working protocol, and mandatory verification gate |
 | [`docs/COORDINATION_DESIGN.md`](docs/COORDINATION_DESIGN.md) | 5-part pre-orchestration multi-agent workflow, isolation boundaries, and failure policy |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-009) |
-| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–10 |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-010) |
+| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–11 |
 | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Benchmark results, what is not measured, and the commands to measure it |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Turn-by-turn plan synced with Checkpoint and Final deadlines |
 | [`docs/AUDIT_TRAIL.md`](docs/AUDIT_TRAIL.md) | Master turn index linking specs, decisions, verification outputs, history, and commit SHAs |

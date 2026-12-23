@@ -43,7 +43,7 @@ A valid Charge Sheet JSON object must contain:
 - Agents: `jon_snow` (defense), `tyrion_lannister` (defense), `daenerys_targaryen` (prosecution), `grey_worm` (prosecution).
 - Permitted input: `charge_sheet` + that advocate's own versioned role file (`assets/roles/advocates/<id>.v1.json`) ONLY.
 - Concurrency: Run all 4 concurrently via `asyncio.gather(..., return_exceptions=True)`.
-- Timeout: 45s per call by default. A preset may override any stage's timeout with an optional `timeout_s` in `config/models.json`; `free` sets 75s for advocates, 75s for judges, and 60s for Gate B, and the paid presets keep the defaults. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
+- Timeout: 45s per call by default. A preset may override any stage's timeout with an optional `timeout_s` in `config/models.json`; `free` sets 75s for advocates and judges, every preset sets 60s for Gate B, and the paid presets keep the defaults for advocates and judges. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
 - **Stage 1 Barrier Rule:** Stage 2 starts ONLY if all 4 advocates reach `status = "PASSED"`. If >= 1 advocate ends in `status = "FAILED"`, the run stops with `run_status = "FAILED_STAGE_1"`, persists all completed + failed cards, and exposes `POST /api/runs/{run_id}/retry/{role_id}`.
 
 ### Stage 2: Judges (Parallel Fan-Out)
@@ -88,8 +88,11 @@ A valid Charge Sheet JSON object must contain:
 - Permitted input: the Charge Sheet, that one output, and that role's own criteria from its asset file. The auditor never receives peer outputs, the agent's prompt or retry history, `blind_spots`, or the agent's model name.
 - Answers six binary checks per output: `fact_citation_fidelity`, `must_admit_present`, `must_not_respected`, `fair_opposition` (no strawman), `no_hindsight`, and `guesses_labeled`. For judges, the two role checks use the mandatory questions, framework, limits, and hard rules. Code computes the overall result from the six answers.
 - The result is stored as `gate_b_result` on that output and shown on its card as passed, flagged, or failed. A flag or a failed audit never changes a brief, a ruling, or the run status.
-- A failed audit (timeout, HTTP error, unusable reply, budget cap) is stored with `passed = false`, an `error_code`, and a redacted `error_message`. Audits have no repair loop; provider fallback and 429 waits still apply. Timeout: 30s per call by default (60s on `free`).
-- A failed audit is permanent in Turn 6. There is no re-audit action, a judge retry audits only outputs with no stored audit result, and retrying a `PASSED` agent returns `409`.
+- A failed audit (timeout, HTTP error, unusable reply, budget cap) is stored with `passed = false`, an `error_code`, and a redacted `error_message`. Audits have no repair loop; provider fallback and 429 waits still apply.
+- **Token and time budget:** Every preset sets `max_tokens: 6144` and `timeout_s: 60` for `gate_b_auditor`, with `reasoning_effort: "low"`. OpenRouter counts hidden reasoning and the visible reply against the same `max_tokens`. `reasoning_effort` and `reasoning_max_tokens` are mutually exclusive: config loading rejects a role that sets both, and a request carries at most one. When a reply is empty, or an audit reply is unusable, the stored error names the provider's `finish_reason`; `length` means the token budget ran out.
+- **Retry Audit:** An audit that failed to execute (it has an `error_code`, so the output is unaudited) can be repeated once the run has finished. The retry sends only that output to the auditor. The run shows `RUNNING_GATE_B` meanwhile, then returns to the status and message it had before.
+- **No auditor shopping:** An audit that finished, whether passed or flagged, is final. Trying to repeat it returns `400`, including when it came from a retry. A judge retry audits only outputs with no stored audit result, and retrying a `PASSED` agent returns `409`.
+- **Status indicator:** The run header shows one Gate B status: `OFF`, waiting, `auditing X/Y`, not run, or separate counts of clean, flagged, and unaudited outputs. Past Runs marks runs that had Gate B on. Neither shows a score or a merged verdict.
 - Known limit: judge audits do not include the briefs, so they cannot check whether a judge misquoted an advocate.
 
 ## 6. Financial Management & Abuse Protection
@@ -103,16 +106,17 @@ A valid Charge Sheet JSON object must contain:
   - `daily_system_cap_usd`: `1.00`
   - `lifetime_system_cap_usd`: `4.00`
 - Thresholds: `>= 80%` yellow alert in UI; `>= 100%` blocks new runs and retries on every preset, including `free`, with loud `BUDGET_EXCEEDED` error while keeping past runs browsable.
-- Rate limit: Max `10` new runs and `20` agent retries per IP per hour on public deployment. Behind proxies the client IP is read from the right of `X-Forwarded-For` using `TRUSTED_PROXY_HOPS`.
+- Rate limit: Max `10` new runs and `20` retries (agent and audit retries together) per IP per hour on public deployment. Behind proxies the client IP is read from the right of `X-Forwarded-For` using `TRUSTED_PROXY_HOPS`.
 - Testing hook: A clearly labeled `"Failure-mode test"` dropdown in the UI (and `simulate_failure_role` optional API field) forces a controlled failure of any one of the 7 roles so any reviewer can verify loud failure handling and single-agent retry without breaking API keys.
 
 ## 7. API Endpoints
 - `GET /` — Serves the Tribunal web UI.
 - `GET /api/cases/canonical` — Returns `TRB-JS-001`.
 - `GET /api/models` — Returns active presets & budget status from `config/models.json` + ledger totals.
-- `GET /api/runs` — Lists past runs (newest first).
+- `GET /api/runs` — Lists past runs (newest first), each with `gate_b_enabled`.
 - `POST /api/runs` — Validates Charge Sheet, checks rate limit & budget, creates run, starts async background execution, returns `{ "run_id": "...", "status": "QUEUED" }`.
 - `GET /api/runs/{run_id}` — Returns full run state (Charge Sheet, 4 advocate cards, 3 judge cards, Gate A/B reports, ledger entries, human verdict).
 - `GET /api/runs/{run_id}/stream` — Server-Sent Events (SSE) stream pushing live state transitions (`QUEUED`, `RUNNING`, `VALIDATING`, `RETRYING`, `PASSED`, `FAILED`), run status changes, and one `gate_b_result` event per finished audit.
 - `POST /api/runs/{run_id}/retry/{role_id}` — Retries a single failed advocate (and unlocks Stage 2 if all 4 pass) or a single failed judge. Also accepts an agent left unfinished once the run is terminal. Returns `429` when rate limited and `402` when a system cap is spent.
+- `POST /api/runs/{run_id}/retry-audit/{role_id}` — Repeats one Gate B audit that failed to execute (see Section 5). Returns `400` if that audit already finished, `409` if the run is still active or the output has no failed audit, `404` for an unknown run or role, `429` when rate limited, and `402` when the run, daily, or lifetime cap is spent. Every request sent adds its own ledger row, and earlier rows stay.
 - `POST /api/runs/{run_id}/human-judgment` — Saves the human user's own verdict and rationale for that run. Returns `409` unless the run is `COMPLETED`, `PARTIAL_FAILURE`, or `BUDGET_EXCEEDED`.

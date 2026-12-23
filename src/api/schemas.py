@@ -44,7 +44,7 @@ class CreateRunResponse(StrictBaseModel):
 
 
 class RetryResponse(StrictBaseModel):
-    """Accepted response returned immediately by POST /api/runs/{run_id}/retry/{role_id}."""
+    """Accepted response returned immediately by the agent and audit retry endpoints."""
 
     run_id: str
     role_id: str

@@ -235,6 +235,38 @@ def test_gate_b_control_states_its_cost_and_every_state_has_a_rendering(
         assert re.search(rf"^  {check_id}: \"", script, re.M), f"{check_id} has no label."
 
 
+def _js_function(name: str) -> str:
+    match = re.search(rf"^(?:async )?function {name}\(.*?^}}", _read_asset("app.js"), re.M | re.S)
+    assert match is not None, f"app.js has no function named {name}."
+    return match.group(0)
+
+
+def test_header_pill_and_past_runs_badge_show_gate_b_without_touching_verdicts() -> None:
+    summary = _js_function("gateBSummary")
+    for text in ("Gate B: OFF", "Gate B: auditing ${", " clean`", " flagged`", " unaudited`"):
+        assert text in summary, f"The pill never shows {text!r}."
+    # Counts of audits only: nothing about a verdict, and no single combined figure.
+    assert not re.search(r"verdict|ruling|score|%|percent", summary, re.I)
+    assert "gateBSummary(detail)" in _js_function("renderRunHeader")
+    archive = _js_function("openArchive")
+    assert "run.gate_b_enabled ?" in archive
+    assert "gate_b_result" not in archive
+
+
+def test_retry_audit_button_is_offered_only_for_a_failed_audit() -> None:
+    script = _read_asset("app.js")
+    # Everything after this guard is unreachable for passed and flagged audits.
+    assert _js_function("auditRetryState").splitlines()[1].strip() == (
+        'if (gateBState(detail, card) !== "failed") {'
+    )
+    assert script.count("{ audit: true }") == 1
+    failed_branch = _js_function("gateBSection").split('if (status === "failed") {')[1]
+    assert "{ audit: true }" in failed_branch.split("const flagged")[0]
+    assert '"retry-audit"' in _js_function("requestRetry")
+    paths = create_app(configure_app_logging=False).openapi()["paths"]
+    assert "/api/runs/{run_id}/retry-audit/{role_id}" in paths
+
+
 def test_judge_columns_follow_ruling_field_order_with_analysis_before_verdict() -> None:
     order = _js_string_list("JUDGE_SECTION_ORDER")
     assert order == list(JudgeRuling.model_fields)

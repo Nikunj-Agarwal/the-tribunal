@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, AssetBundle, compute_canonical_sha256
 from src.core.context_builder import build_advocate_isolation_proof, build_judge_isolation_proof
-from src.core.gate_b import GateBResult, gate_b_failure, gate_b_ledger_role_id
+from src.core.gate_b import (
+    GateBResult,
+    gate_b_failure,
+    gate_b_ledger_role_id,
+    gate_b_outcome,
+)
 from src.core.logging import get_logger, redact_secrets
 from src.core.openrouter import (
     AgentCallResult,
@@ -60,6 +65,10 @@ class RoleNotFoundError(LookupError):
 
 class RunConflictError(RuntimeError):
     """Raised when an operation conflicts with the current run or agent state."""
+
+
+class AuditAlreadyCompletedError(RuntimeError):
+    """Raised on an attempt to repeat a Gate B audit that already gave a result."""
 
 
 @dataclass(frozen=True)
@@ -336,6 +345,56 @@ class TribunalOrchestrator:
 
         self._event_bus.publish(run_id, "agent_status", queued_payload)
         return self._spawn_task(run_id, lambda: self._execute_retry(run_id, role_id))
+
+    def retry_audit(self, run_id: str, role_id: str) -> asyncio.Task[None]:
+        """Repeat one Gate B audit that failed to execute, then restore the run's status.
+
+        An audit that passed or flagged its output is final. Repeating it would let someone
+        ask again until the auditor gives the answer they want.
+        """
+        if role_id not in ALL_ROLE_IDS:
+            raise RoleNotFoundError(
+                f"Unknown role_id {role_id!r}; valid roles: {list(ALL_ROLE_IDS)}."
+            )
+        # Nothing below awaits, so two simultaneous requests cannot both get past the checks.
+        with session_scope(self._session_factory) as session:
+            run = get_run(session, run_id)
+            if run is None:
+                raise RunNotFoundError(f"Run not found: {run_id!r}")
+            target = next(
+                (row for row in list_agent_outputs(session, run_id) if row.role_id == role_id),
+                None,
+            )
+            if target is None:
+                raise RoleNotFoundError(f"Role {role_id!r} not found in run {run_id!r}.")
+
+            audit = target.gate_b_result_json
+            if audit is not None and gate_b_outcome(audit) != "FAILED":
+                raise AuditAlreadyCompletedError(
+                    f"The Gate B audit of {role_id!r} already finished as "
+                    f"{gate_b_outcome(audit)}. A completed audit is final and cannot be retried."
+                )
+            if self.is_run_active(run_id):
+                raise RunConflictError(f"Run {run_id!r} already has an active task.")
+            if run.status not in TERMINAL_RUN_STATUSES:
+                raise RunConflictError(
+                    f"Run {run_id!r} has status {run.status!r}; audits can be retried only "
+                    "after the run has finished."
+                )
+            if target.status != "PASSED" or audit is None:
+                raise RunConflictError(f"Role {role_id!r} has no failed Gate B audit to retry.")
+
+            earned_status, earned_error = run.status, run.error_message
+            # The ledger keeps the failed attempt. With no stored result and a non-terminal
+            # status, a crash from here on is recorded as INTERRUPTED by recovery.
+            target.gate_b_result_json = None
+            target.updated_at = _utcnow()
+            update_run_status(session, run_id, "RUNNING_GATE_B")
+
+        return self._spawn_task(
+            run_id,
+            lambda: self._execute_audit_retry(run_id, role_id, earned_status, earned_error),
+        )
 
     async def wait_for_run(self, run_id: str) -> None:
         """Await the active task for ``run_id`` if one is currently registered."""
@@ -695,6 +754,12 @@ class TribunalOrchestrator:
             skip_simulation_role=role_id,
         )
 
+    async def _execute_audit_retry(
+        self, run_id: str, role_id: str, earned_status: str, earned_error: str | None
+    ) -> None:
+        await self._run_gate_b(self._load_run_context(run_id), only_role_id=role_id)
+        self._set_run_status(run_id, earned_status, error_message=earned_error, terminal=True)
+
     async def _run_agents(
         self,
         run_id: str,
@@ -822,8 +887,10 @@ class TribunalOrchestrator:
         await self._run_gate_b(ctx)
         self._set_run_status(ctx.run_id, terminal_status, error_message=err_msg, terminal=True)
 
-    async def _run_gate_b(self, ctx: _RunContext) -> None:
+    async def _run_gate_b(self, ctx: _RunContext, *, only_role_id: str | None = None) -> None:
         """Audit every PASSED output that has no audit yet, all at once.
+
+        ``only_role_id`` limits the pass to one output, for an audit retry.
 
         Runs only after the judges have settled, so audits never compete with judges in the
         same Stage 2 pass. Audit spend still counts toward the run cap that a later judge
@@ -838,6 +905,7 @@ class TribunalOrchestrator:
                 if row.status == "PASSED"
                 and row.parsed_output_json is not None
                 and row.gate_b_result_json is None
+                and only_role_id in (None, row.role_id)
             }
         if not targets:
             return

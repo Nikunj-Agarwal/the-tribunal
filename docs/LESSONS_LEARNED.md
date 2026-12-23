@@ -1,6 +1,6 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–10 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–11 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
    Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=nul` (lowercase on Windows, because pip ignores uppercase `NUL`; `/dev/null` elsewhere) and bounded timeouts (`--retries 1 --timeout 3`).
@@ -79,3 +79,9 @@ Generalizable rules distilled from Turns 1–10 of **The Tribunal**. Read this d
 
 26. **After reverting a merge, restore the records it deleted.**
     `git revert` removes the turn's history file, log entry, and lessons along with its code. Bring the records back, mark them as reverted, and link the revert commit, or the audit trail loses the decision it should explain.
+
+27. **Size `max_tokens` for hidden reasoning plus the visible reply, and log `finish_reason`.**
+    OpenRouter counts both against one limit, so a reasoning model can return empty or cut-off JSON that looks like a parser bug. Set the limit well above the reply size, use only one of `reasoning.effort` and `reasoning.max_tokens`, and check each provider's own output limit.
+
+28. **Let users retry a check that failed to run, never one that gave an answer.**
+    Repeating a finished audit invites asking again until the answer is favourable. Enforce the difference on the server, because a hidden button does not stop a direct request.

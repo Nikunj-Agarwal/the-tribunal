@@ -150,10 +150,28 @@ class ModelSelection(StrictBaseModel):
 
     primary: str = Field(min_length=1)
     fallback: str = Field(min_length=1)
+    # OpenRouter accepts one reasoning control per request: an effort level or a token budget.
     reasoning_effort: Literal["low", "medium", "high"] | None = None
+    reasoning_max_tokens: int | None = Field(default=None, gt=0)
+    # Overrides the client's stage limit. Hidden reasoning and the visible reply share it.
+    max_tokens: int | None = Field(default=None, gt=0)
     # Overrides the client's stage timeout. It must stay well below the 180s after which
     # startup recovery treats a run with no updates as interrupted.
     timeout_s: float | None = Field(default=None, gt=0, le=120)
+
+    @model_validator(mode="after")
+    def validate_reasoning_controls(self) -> ModelSelection:
+        if self.reasoning_max_tokens is None:
+            return self
+        if self.reasoning_effort is not None:
+            raise ValueError(
+                "reasoning_effort and reasoning_max_tokens are mutually exclusive; set only one"
+            )
+        if self.max_tokens is None or self.reasoning_max_tokens >= self.max_tokens:
+            raise ValueError(
+                "reasoning_max_tokens needs a larger max_tokens, or no room is left for the reply"
+            )
+        return self
 
 
 class ModelPreset(StrictBaseModel):

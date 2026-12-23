@@ -484,7 +484,8 @@ summary {
   color: var(--warning-ink);
 }
 
-.status-badge.is-active {
+.status-badge.is-active,
+.gate-badge.is-active {
   border-color: var(--link);
   color: var(--link);
 }
@@ -494,6 +495,14 @@ summary {
   background: var(--failed);
   border-color: var(--failed);
   color: #ffffff;
+}
+
+.gate-badge.is-off {
+  color: var(--ink-soft);
+}
+
+.gate-pill {
+  border-radius: 999px;
 }
 
 .side-badge.is-defense {
@@ -765,6 +774,10 @@ summary {
   margin-bottom: 0.4rem;
 }
 
+.gate > .button {
+  margin-top: 0.5rem;
+}
+
 .gate > p {
   margin-top: 0.35rem;
   font-size: 0.875rem;
@@ -1001,6 +1014,13 @@ td {
 
 .archive-item[aria-current="true"] {
   border: 2px solid var(--ink);
+}
+
+.archive-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
 }
 
 .archive-item .archive-title,
