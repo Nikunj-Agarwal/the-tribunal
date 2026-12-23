@@ -3,12 +3,12 @@
 - **Turn:** 03.6
 - **Timestamp (IST):** 2026-12-22 00:32 IST (`+05:30`)
 - **Branch:** `main` *(per-turn branches begin in Turn 4: `turn-4-orchestrator-api`)*
-- **Commit SHA:** `PENDING` *(commit/push intentionally held pending user review)*
+- **Commit SHA:** `c0cd650` *(backfilled in Turn 12)*
 
 ## 1. Functional completeness
 - **`README.md` (67 lines):** Created at repo root targeting course reviewers and engineers. Includes 1-paragraph overview, Python 3.12 `.venv` + `pip install -e ".[dev]" --retries 1 --timeout 3` + `.env.example` copy commands (Windows PowerShell and Unix), exact current verification table (`validate_assets`, `pytest -v`, `mypy --strict src`, `ruff check src tests`, `pre_commit_check`, manual `smoke_openrouter`), truthful Turn 1–3.5 build status (explicitly noting no server/UI entrypoint exists yet), and relative navigation table linking `SPEC.md`, `DESIGN_SPEC.md`, `AGENTS.md`, `docs/COORDINATION_DESIGN.md`, `docs/DECISIONS.md`, `docs/LESSONS_LEARNED.md`, `docs/ROADMAP.md`, `docs/AUDIT_TRAIL.md`, and `CHANGELOG.md`.
 - **`CLAUDE.md`:** Created minimal root adapter importing `@AGENTS.md` and pointing to `docs/LESSONS_LEARNED.md` without duplicating rules.
-- **Audit sync:** Backfilled Turn 3.5 SHA `9c5946a` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`, added Turn 3.6 (`[x]`, SHA `PENDING`), and prepended Turn 03.6 in `CHANGELOG.md`.
+- **Audit sync:** Backfilled Turn 3.5 SHA `9c5946a` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`, added Turn 3.6 (`[x]`, SHA `c0cd650`), and prepended Turn 03.6 in `CHANGELOG.md`.
 
 ## 2. Sound verification
 All 5 verification gates from `AGENTS.md` Section 4 passed (`exit 0`) inside `.venv` on Python 3.12.9:

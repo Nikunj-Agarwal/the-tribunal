@@ -3,7 +3,7 @@
 - **Turn:** 03.5
 - **Timestamp (IST):** 2026-12-22 00:09 IST (`+05:30`)
 - **Branch:** `main` *(per-turn branches begin in Turn 4: `turn-4-orchestrator-api`)*
-- **Commit SHA:** `PENDING` *(commit/push intentionally held for human review)*
+- **Commit SHA:** `9c5946a` *(backfilled in Turn 12)*
 
 ## 1. Functional completeness
 - **Linter gate (`pyproject.toml`):** Added `ruff>=0.14.0` to `[project.optional-dependencies] dev` (installed `ruff-0.17.8` in `.venv`), configured `[tool.ruff]` (`target-version = "py312"`, `line-length = 100`, `exclude = [".venv", "data", "reference"]`) and `[tool.ruff.lint]` (`select = ["E", "W", "F", "I", "B"]`), and resolved all 59 pre-existing lint items across `src/` and `tests/` with zero behavior change.

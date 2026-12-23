@@ -4,6 +4,26 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-23
+
+### Turn 12 — 2026-12-23 17:00 IST — Paid Benchmarks and v1.0.0 Audit
+#### Added
+- Live paid results in `docs/BENCHMARK.md`, with eight raw reports in `docs/benchmarks/`: three presets with Gate B on, and order bias on `economy` and `frontier_judges`. 72 calls, $0.3021 in the ledger.
+- Live evidence in `ADR-008` and `ADR-010`, and lessons 29 and 30.
+
+#### Changed
+- The version is `1.0.0` in `pyproject.toml` and the API. No other code changed.
+- `README.md`, `docs/COORDINATION_DESIGN.md`, and `docs/ROADMAP.md` no longer say the paid presets are not measured.
+- The first live-model Gate B check is ticked in `docs/ROADMAP.md`. The live-site checks for a custom charge sheet and a simulated failure stay open, because the live app has no such run.
+
+#### Fixed
+- Four history files still had pending or missing commit SHAs.
+
+#### Known limits
+- `diverse_panel` stopped at Stage 1 in both live runs, so its judges are not measured.
+- `frontier_judges` lost Judge A to timeouts in its only full run.
+- A paid call that times out is recorded at $0, although the provider may bill it.
+
 ### Turn 11 follow-up — 2026-12-23 — Sync `DESIGN_SPEC.md`
 #### Changed
 - `DESIGN_SPEC.md` now describes **Retry Audit**, the Gate B status in the run header, and the Past Runs badge, with the owner's approval. This closes the second known limit of Turn 11. No code changed.

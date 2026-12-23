@@ -29,7 +29,7 @@
   - `src/static/index.html`: clean script-free placeholder linking `/health`, `/docs`, `/api/cases/canonical`, `/api/models`, and `/api/runs` (full UI scheduled for Turn 5).
 - **Failure-mode & API test suite (`tests/test_failure_modes.py`, #7, #11):**
   - 12 offline mocked async tests (`httpx.MockTransport`, `sqlite:///:memory:`, `ASGITransport`, `configure_app_logging=False`, explicit `lifespan_context`).
-- **Audit sync:** Backfilled Turn 3.6 commit SHA `c0cd650` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`, checked off Turn 4 (`pending commit`), and prepended Turn 04 in `CHANGELOG.md`.
+- **Audit sync:** Backfilled Turn 3.6 commit SHA `c0cd650` in `docs/AUDIT_TRAIL.md` and `docs/ROADMAP.md`, checked off Turn 4 (`557b5c5`), and prepended Turn 04 in `CHANGELOG.md`.
 
 ## 2. Sound verification
 All 6 verification commands passed (`exit 0`) inside `.venv` on Python 3.12.9 after `spec-test-author`'s fix (#11) and `verifier`'s re-verification (#12):

@@ -71,9 +71,9 @@ Structural isolation is enforced by **Python function signatures** in `src/core/
 
 - **Cost Profile (Bounded by `config/models.json`):**
   - **`free` preset** (default, ADR-006): zero-cost routing through `openrouter/free`, with `z-ai/glm-5.3:free` as the fallback; **$0.00 per run**, limited by OpenRouter's daily request quota.
-  - **`economy` preset** (`deepseek/deepseek-v4.1-flash-1214` for all 7 agents): estimated **~$0.005–$0.01 per full 7-agent run** (worst-case higher only if retries trigger, plus one small optional Gate B call per audited output when Gate B is enabled).
-  - **`frontier_judges` preset** (Stage 2 upgrade: `deepseek` advocates, `openai/gpt-6.2-sol` / `google/gemini-4-neon` judges): higher per-run cost driven by the 3 judge calls; not measured yet, because the project key has no paid credits (`docs/BENCHMARK.md`).
-  - **`diverse_panel` preset** (Stage 3 of the 1 → 2 → 7 model ladder, ADR-008): seven models from seven vendors plus a separate auditor, to test whether judges agree because of the case or because they share a model. Not measured yet (`docs/BENCHMARK.md`).
+  - **`economy` preset** (`deepseek/deepseek-v4.1-flash-1214` for all 7 agents): estimated **~$0.005–$0.01 per full 7-agent run** before Turn 4. One measured run cost $0.0088 for the agents and $0.0052 for seven Gate B audits (`docs/BENCHMARK.md`).
+  - **`frontier_judges` preset** (Stage 2 upgrade: `deepseek` advocates, `openai/gpt-6.2-sol` / `google/gemini-4-neon` judges): higher per-run cost driven by the 3 judge calls. One measured run cost $0.0760 with Gate B, with one judge lost to timeouts (`docs/BENCHMARK.md`).
+  - **`diverse_panel` preset** (Stage 3 of the 1 → 2 → 7 model ladder, ADR-008): seven models from seven vendors plus a separate auditor, to test whether judges agree because of the case or because they share a model. Two live runs both stopped at Stage 1, so its judges are not measured yet (`docs/BENCHMARK.md`).
   - **Hard Financial Ceilings:** `$0.15/run`, `$1.00/day` (UTC), and `$4.00` lifetime, with yellow alert at `80%` and hard `BUDGET_EXCEEDED` block at `100%` using `Decimal` arithmetic. Paid calls reserve `$0.02` each while in flight (`$0.005` for a Gate B audit); a call costing more than its reservation can overshoot by the difference.
 - **Latency & Structural Gain:**
   - Parallel fan-out cuts wall-clock execution from **~7 sequential LLM hops** to **2 concurrent hops** (`max(4 advocates) + max(3 judges)`), excluding retries. Gate B adds a third concurrent hop after the judges.
