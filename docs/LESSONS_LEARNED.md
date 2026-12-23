@@ -1,9 +1,9 @@
 # Lessons Learned — Reusable Engineering Rules
 
-Generalizable rules distilled from Turns 1–9 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
+Generalizable rules distilled from Turns 1–10 of **The Tribunal**. Read this document before planning any build turn, and append new reusable rules whenever a bug, environment issue, or design correction exposes a transferable lesson.
 
 1. **Verify the active Python interpreter and pip index config before creating `.venv`.**
-   Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=NUL` and bounded timeouts (`--retries 1 --timeout 3`).
+   Inspect which interpreter launches cleanly and check `pip config list` before installing dependencies to avoid broken base Conda DLLs (such as `pyexpat` import failures) and unreachable `extra-index-url` mirrors. When extra-index mirrors stall installs, isolate with `PIP_CONFIG_FILE=nul` (lowercase on Windows, because pip ignores uppercase `NUL`; `/dev/null` elsewhere) and bounded timeouts (`--retries 1 --timeout 3`).
 
 2. **Defer `ledger_entries` writes until after Gate A validation completes.**
    For HTTP 200 LLM responses, validate the output first and write the single ledger row with the final attempt status (`SUCCEEDED`, `RETRIED`, or `FAILED`) afterward. This guarantees `1 outbound HTTP call == 1 ledger row` and prevents double-billing during retries.
@@ -76,3 +76,6 @@ Generalizable rules distilled from Turns 1–9 of **The Tribunal**. Read this do
 
 25. **Read the request schema of the exact endpoint you will call.**
     Models from one family can take different parameters, and hosted and self-hosted versions of one model can differ too. Compare every field you send, including value ranges, and note whether unknown fields are refused.
+
+26. **After reverting a merge, restore the records it deleted.**
+    `git revert` removes the turn's history file, log entry, and lessons along with its code. Bring the records back, mark them as reverted, and link the revert commit, or the audit trail loses the decision it should explain.

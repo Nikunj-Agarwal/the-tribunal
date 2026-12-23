@@ -9,7 +9,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 OPENROUTER_KEY_PATTERN: re.Pattern[str] = re.compile(r"sk-or-v1-[A-Za-z0-9._-]{10,}")
-NVIDIA_KEY_PATTERN: re.Pattern[str] = re.compile(r"nvapi-[A-Za-z0-9._-]{10,}")
 
 
 def is_env_file(rel_path: str) -> bool:
@@ -31,16 +30,11 @@ def contains_openrouter_key(text: str) -> bool:
     return OPENROUTER_KEY_PATTERN.search(text) is not None
 
 
-def contains_nvidia_key(text: str) -> bool:
-    """Return True if `text` contains an NVIDIA API key pattern."""
-    return NVIDIA_KEY_PATTERN.search(text) is not None
-
-
 def scan_staged_entries(
     staged_paths: Sequence[str],
     read_bytes: Callable[[str], bytes | None],
 ) -> list[str]:
-    """Check staged paths for forbidden `.env` files or provider API keys."""
+    """Check staged paths for forbidden `.env` files or OpenRouter API keys."""
     violations: list[str] = []
     for rel_path in staged_paths:
         if is_env_file(rel_path):
@@ -54,8 +48,6 @@ def scan_staged_entries(
         text = raw.decode("utf-8", errors="ignore")
         if contains_openrouter_key(text):
             violations.append(f"Potential OpenRouter API key detected in staged file: {rel_path}")
-        if contains_nvidia_key(text):
-            violations.append(f"Potential NVIDIA API key detected in staged file: {rel_path}")
     return violations
 
 

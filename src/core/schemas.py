@@ -145,64 +145,15 @@ class JudgeRole(StrictBaseModel):
     hard_rules: JudgeHardRules
 
 
-ProviderName = Literal["openrouter", "nvidia"]
-ReasoningEffort = Literal["low", "medium", "high"]
-
-
 class ModelSelection(StrictBaseModel):
-    """Primary and fallback model pair, each with its provider and reasoning options.
-
-    Reasoning options belong to one model. ``reasoning_effort``, ``reasoning_budget``, and
-    ``chat_template_kwargs`` describe the primary; only ``fallback_*`` fields describe an
-    NVIDIA fallback. An OpenRouter pair may share ``reasoning_effort``, because OpenRouter
-    translates it for each model.
-    """
+    """Primary and fallback OpenRouter model pair."""
 
     primary: str = Field(min_length=1)
     fallback: str = Field(min_length=1)
-    provider: ProviderName = "openrouter"
-    fallback_provider: ProviderName | None = None  # None means the same as ``provider``.
-    reasoning_effort: ReasoningEffort | None = None
-    reasoning_budget: int | None = Field(default=None, ge=1)
-    chat_template_kwargs: dict[str, bool | int | str] | None = None
-    fallback_reasoning_effort: ReasoningEffort | None = None
-    fallback_reasoning_budget: int | None = Field(default=None, ge=1)
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
     # Overrides the client's stage timeout. It must stay well below the 180s after which
     # startup recovery treats a run with no updates as interrupted.
     timeout_s: float | None = Field(default=None, gt=0, le=120)
-
-    @property
-    def resolved_fallback_provider(self) -> ProviderName:
-        """Return the provider that serves ``fallback``."""
-        return self.provider if self.fallback_provider is None else self.fallback_provider
-
-    @model_validator(mode="after")
-    def validate_reasoning_options(self) -> ModelSelection:
-        """Refuse options that would be dropped or rejected by the model they are set for."""
-        if self.provider == "openrouter" and (
-            self.reasoning_budget is not None or self.chat_template_kwargs is not None
-        ):
-            raise ValueError(
-                "reasoning_budget and chat_template_kwargs need provider 'nvidia'"
-            )
-        if (
-            self.resolved_fallback_provider == "openrouter"
-            and self.fallback_reasoning_budget is not None
-        ):
-            raise ValueError("fallback_reasoning_budget needs an 'nvidia' fallback")
-        primary_options = (
-            self.reasoning_effort,
-            self.reasoning_budget,
-            self.chat_template_kwargs,
-        )
-        if sum(option is not None for option in primary_options) > 1:
-            raise ValueError("set at most one reasoning option for the primary model")
-        if (
-            self.fallback_reasoning_effort is not None
-            and self.fallback_reasoning_budget is not None
-        ):
-            raise ValueError("set at most one reasoning option for the fallback model")
-        return self
 
 
 class ModelPreset(StrictBaseModel):

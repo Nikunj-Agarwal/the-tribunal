@@ -30,12 +30,7 @@ const JUDGE_SECTION_ORDER = [
 
 const RUN_STREAM_EVENTS = ["run_status", "agent_status", "gate_b_result", "run_terminal"];
 const GATE_B_LEDGER_SUFFIX = ":gate_b";
-const FREE_PRESETS = new Set([
-  "free",
-  "nemotron_bolt",
-  "nemotron_lightning",
-  "nemotron_super"
-]);
+const FREE_PRESET = "free";
 
 const ACTIVE_AGENT_STATUSES = ["RUNNING", "VALIDATING", "RETRYING"];
 const MAX_GATE_A_RETRIES = 2;
@@ -358,31 +353,13 @@ async function loadModels() {
     fill(
       select,
       Object.entries(models.presets).map(([name, preset]) =>
-        el("option", {
-          text: preset.available
-            ? `${preset.label} (${name})`
-            : `${preset.label} (${name}) — ${preset.unavailable_reason}`,
-          attrs: { value: name, disabled: !preset.available }
-        })
+        el("option", { text: `${preset.label} (${name})`, attrs: { value: name } })
       )
     );
-    select.value = initialPreset(models);
+    select.value = models.default_preset;
     handlePresetChange();
   }
   setSpend(models.spend_summary);
-}
-
-/** The default preset, or the first one that can run when the default cannot. */
-function initialPreset(models) {
-  if (models.presets[models.default_preset].available) {
-    return models.default_preset;
-  }
-  const usable = Object.entries(models.presets).find(([, preset]) => preset.available);
-  return usable ? usable[0] : models.default_preset;
-}
-
-function selectedPreset() {
-  return state.models ? state.models.presets[byId("preset-select").value] || null : null;
 }
 
 async function refreshSpend() {
@@ -400,20 +377,15 @@ async function refreshSpend() {
 }
 
 function renderPresetDescription() {
-  const preset = selectedPreset();
-  let text = preset ? preset.description : "";
-  if (preset && !preset.available) {
-    text = `Unavailable: ${preset.unavailable_reason}. ${text}`;
-  }
-  byId("preset-description").textContent = text;
+  const preset = state.models ? state.models.presets[byId("preset-select").value] : null;
+  byId("preset-description").textContent = preset ? preset.description : "";
 }
 
 // Audits double the calls of a run, so they start off where requests are rationed.
 function handlePresetChange() {
   renderPresetDescription();
-  updateConvene();
   if (!state.gateBTouched) {
-    byId("gate-b-toggle").checked = !FREE_PRESETS.has(byId("preset-select").value);
+    byId("gate-b-toggle").checked = byId("preset-select").value !== FREE_PRESET;
   }
 }
 
@@ -632,9 +604,8 @@ async function loadCanonicalCase() {
 
 function updateConvene() {
   const button = byId("convene-button");
-  const preset = selectedPreset();
   button.disabled =
-    state.submitting || !state.activeCase || !preset || !preset.available || systemCapReached();
+    state.submitting || !state.activeCase || !state.models || systemCapReached();
   button.textContent = state.submitting ? "Convening…" : "Convene Tribunal";
 }
 

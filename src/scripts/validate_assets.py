@@ -17,17 +17,7 @@ EXPECTED_ADVOCATES = frozenset(
     {"jon_snow", "tyrion_lannister", "daenerys_targaryen", "grey_worm"}
 )
 EXPECTED_JUDGES = frozenset({"judge_a_kant", "judge_b_mill", "judge_c_arendt"})
-EXPECTED_PRESETS = frozenset(
-    {
-        "free",
-        "economy",
-        "frontier_judges",
-        "diverse_panel",
-        "nemotron_bolt",
-        "nemotron_lightning",
-        "nemotron_super",
-    }
-)
+EXPECTED_PRESETS = frozenset({"free", "economy", "frontier_judges", "diverse_panel"})
 EXPECTED_ROLES = EXPECTED_ADVOCATES | EXPECTED_JUDGES
 
 

@@ -4,7 +4,23 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
-### Turn 09 — 2026-12-23 00:25 IST — Nemotron Presets on NVIDIA NIM and a Paid-Preset Gate
+### Turn 10 — 2026-12-23 15:45 IST — Revert the NVIDIA Presets and Close Out
+#### Removed
+- Everything Turn 9 added to the code: the three `nemotron_*` presets, the NVIDIA client path, `ALLOW_PAID_PRESETS`, and 39 tests (revert `fcae1e4`). OpenRouter is the only model provider again (`ADR-009`).
+
+#### Changed
+- The Turn 9 history file, change log entry, and lesson 25 are kept, with the turn marked as reverted. Lesson 26 is new.
+- `README.md` and `docs/ROADMAP.md` record the first complete live run. They still said none existed.
+- `SPEC.md` no longer says per-model fallback prices are planned for Turn 7. They are not implemented.
+- Backfilled the Turn 8 follow-up SHAs `d2aea2c` / `9d04239` and the Turn 9 SHAs `136aa8b` / `eeb4289`.
+
+#### Fixed
+- The `README.md` tip for skipping a dead pip mirror did not work. pip needs lowercase `nul` on Windows, and `/dev/null` elsewhere.
+
+#### Known limits
+- Paid presets, order bias, and Gate B on live models are still not measured.
+
+### Turn 09 — 2026-12-23 00:25 IST — Nemotron Presets on NVIDIA NIM and a Paid-Preset Gate (reverted in Turn 10)
 #### Added
 - Presets `nemotron_bolt`, `nemotron_lightning`, and `nemotron_super`: $0, NVIDIA NIM only, one Nemotron 3.5 model each (`ADR-009`).
 - NVIDIA dispatch in `src/core/openrouter.py`, with `NVIDIA_API_KEY` and `NVIDIA_BASE_URL`. A missing key fails with `MISSING_NVIDIA_API_KEY`.

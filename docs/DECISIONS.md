@@ -94,36 +94,12 @@
 - **Parameter check:** Before setting `reasoning_effort: "low"`, OpenRouter's public catalog was read for each model that uses it. All 16 panel models declare `reasoning` and `response_format`, and none that lists its effort levels excludes `low`. Jon Snow's planned fallback, `mistralai/mistral-large-4-0`, accepts only `high` or `none`, so it was replaced with `mistralai/mistral-5-nano`.
 - **Trade-off:** Gate B doubles the minimum calls of a run from 7 to 14, which matters on a 50-request daily quota. Judge audits do not include the briefs, so they cannot catch a misquoted advocate. On `free` and `economy` the auditor is the same model as every agent, and on `frontier_judges` it is the same model as the advocates. The panel has not been run live.
 
-## ADR-009: Nemotron Presets on NVIDIA NIM, and a Paid-Preset Gate
+## ADR-009 (Reverted): Nemotron Presets on NVIDIA NIM
 - **Date:** 2026-12-23
-- **Status:** Accepted. Not yet run live, because no `NVIDIA_API_KEY` was available.
-- **Decision (presets):** Add three $0 presets that call NVIDIA's hosted API directly. Each uses one Nemotron 3.5 model for all roles, so speed and quality can be compared side by side. `free` stays the default, and the four OpenRouter presets are unchanged.
-
-  | Preset | Primary, and its reasoning setting | Fallback, and its reasoning setting | Timeouts (Advocate / Judge / Gate B) |
-  | --- | --- | --- | --- |
-  | `nemotron_bolt` | Bolt E4B, `chat_template_kwargs: {"enable_thinking": true}` | Lightning, `reasoning_budget: 512` | 45 / 60 / 30s |
-  | `nemotron_lightning` | Lightning 30B, `reasoning_budget: 512` | Super VL, `reasoning_effort: "low"` | 60 / 75 / 45s |
-  | `nemotron_super` | Super VL 120B, `reasoning_effort: "low"` | Lightning, `reasoning_budget: 512` | 75 / 90 / 45s |
-
-- **Why a second provider:** On the first live run, OpenRouter's free models refused or failed most calls (`ADR-006`). NVIDIA NIM has a separate quota and serves a named model, while `openrouter/free` picks one per call.
-- **Evidence used:** NVIDIA's public model list and hosted API reference, read on 2026-12-23. All three model IDs are listed.
-
-  | Model | Reasoning control | `response_format` in the hosted reference |
-  | --- | --- | --- |
-  | Bolt E4B | `chat_template_kwargs.enable_thinking` | Yes, including `json_schema` |
-  | Super VL 120B | `reasoning_effort`: `none`, `low`, or `high` | Yes, including `json_schema` |
-  | Lightning 30B | `reasoning_budget` | **Not listed** |
-  | Nano Omni 30B | `reasoning_budget` | Not listed |
-  | Ultra 550B | `reasoning_effort`: `none`, `medium`, or `high`; `reasoning_budget` | Not listed |
-
-- **Why Nano Omni and Ultra were left out:** Their hosted references offer no structured output, and every role must return strict JSON.
-- **Open risk, Lightning:** Its hosted reference has the same gap and also sets `additionalProperties: false`. NVIDIA's self-hosted guide does document `json_object` for it, and advises turning reasoning off for JSON. Lightning is kept because this lineup was requested. If the hosted API rejects `response_format`, `nemotron_lightning` fails with a visible `HTTP_400`, and so does the fallback of the other two presets. Check this first once a key exists.
-- **Decision (reasoning options):** Each model accepts a different parameter, so options belong to one model. `reasoning_effort`, `reasoning_budget`, and `chat_template_kwargs` describe the primary. `fallback_reasoning_effort` and `fallback_reasoning_budget` describe the fallback. An NVIDIA fallback never inherits the primary's setting. An OpenRouter pair still shares `reasoning_effort`, as before. The schema refuses two options for one model, and NVIDIA-only options on an OpenRouter model.
-- **Decision (requests):** `src/core/openrouter.py` is still the only client. NVIDIA requests go to `{NVIDIA_BASE_URL}/chat/completions` with only the `Authorization` and `Content-Type` headers. Three differences from OpenRouter requests:
-  - No `usage` or nested `reasoning` object, because NVIDIA's references do not list them and set `additionalProperties: false`.
-  - `response_format` is `json_schema`, built from the same Pydantic models that check the reply. OpenRouter requests keep `json_object`. Gate A still decides what passes.
-  - `temperature` is at least 0.01, because Lightning's reference requires a value above 0 and Gate B uses 0.
-- **Costs and errors:** Every NVIDIA call writes one ledger row at `cost_usd = 0.0` and reserves nothing. HTTP 429 waits, the single empty-reply retry, and the fallback work as on OpenRouter. Error codes start with `NVIDIA_`. A missing key raises `MISSING_NVIDIA_API_KEY` before any request.
-- **Decision (gate):** `ALLOW_PAID_PRESETS=false` disables every preset that can call a billed model. This is worked out from the configured models, fallbacks included, so a new paid preset is covered without a list to update. `GET /api/models` reports `available` and `unavailable_reason`, and `POST /api/runs` returns HTTP 400. The default is `true`. An unknown value stops startup, so a typo cannot leave paid presets on.
-- **Why retries are gated too:** `POST /api/runs/{run_id}/retry/{role_id}` applies the same check. Otherwise anyone could retry an old paid run and spend money on a free-only site.
-- **Trade-off:** On each Nemotron preset all judges share one model, so their agreement may come from the model (`ADR-008`). The ledger stores the model but not the provider. Without `OPENROUTER_API_KEY`, starting a `free` run now returns HTTP 400 instead of creating a run that fails.
+- **Status:** Reverted the same day, before submission. Added in `136aa8b` (merge `eeb4289`), removed in `fcae1e4`.
+- **What was tried:** Three $0 presets (`nemotron_bolt`, `nemotron_lightning`, `nemotron_super`) that called NVIDIA NIM directly, plus an `ALLOW_PAID_PRESETS` switch that could disable paid presets.
+- **Decision:** Remove both, and keep OpenRouter as the only model provider.
+- **Why:** `SPEC.md` is written for OpenRouter alone, and its cost accounting relies on OpenRouter's `usage.cost`. A second provider needed its own key, request format, and error codes. The project owner will cover the paid presets and Gate B with paid OpenRouter keys instead.
+- **Evidence:** 300 offline tests passed. The project owner reports testing the presets live with Gate B. No run ID, ledger row, or report from that test is in this repository, so no live result is claimed here. The Turn 9 record was written before any live call.
+- **Trade-off:** Without paid credits, the app depends on OpenRouter's free tier, which is slow and often refuses requests (`ADR-006`). The paid presets and live Gate B audits are still not measured (`docs/BENCHMARK.md`).
+- **To bring it back:** Revert `fcae1e4`. Merging the old branch again would change nothing, because Git already counts it as merged. The full original ADR is in `git show eeb4289:docs/DECISIONS.md`.

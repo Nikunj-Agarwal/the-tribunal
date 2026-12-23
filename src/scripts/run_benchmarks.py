@@ -37,13 +37,7 @@ from src.core.context_builder import build_judge_isolation_proof
 from src.core.gate_a import validate_advocate_brief
 from src.core.gate_b import GATE_B_CHECK_IDS, audited_role_id, gate_b_outcome
 from src.core.logging import configure_logging, get_logger, redact_secrets
-from src.core.openrouter import (
-    API_KEY_ENV_VARS,
-    AgentCallResult,
-    OpenRouterClient,
-    OpenRouterError,
-    preset_providers,
-)
+from src.core.openrouter import AgentCallResult, OpenRouterClient, OpenRouterError
 from src.core.orchestrator import TribunalOrchestrator
 from src.core.schemas import AdvocateBrief, JudgeRuling, StrictBaseModel
 from src.core.text_safety import sanitize_text_for_db
@@ -754,7 +748,6 @@ async def _run(args: argparse.Namespace, bundle: AssetBundle) -> int:
             session_factory=session_factory,
             models_config=bundle.models_config.data,
             api_key=None if is_live else "dry-run",
-            nvidia_api_key=None if is_live else "dry-run",
             transport=None if is_live else build_dry_run_transport(bundle, fixture),
             max_http_calls=args.max_calls,
         )
@@ -804,12 +797,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.preset is None:
             parser.error("live runs need at least one --preset")
         load_dotenv()
-        requested = [args.preset] if isinstance(args.preset, str) else args.preset
-        for name in requested:
-            for provider in preset_providers(bundle.models_config.data.presets[name]):
-                env_name = API_KEY_ENV_VARS[provider]
-                if not os.environ.get(env_name, "").strip():
-                    parser.error(f"{env_name} is missing; set it in .env")
+        if not os.environ.get("OPENROUTER_API_KEY", "").strip():
+            parser.error("OPENROUTER_API_KEY is missing; set it in .env")
         configure_logging()
     return asyncio.run(_run(args, bundle))
 

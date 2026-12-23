@@ -2,7 +2,8 @@
 
 - **Timestamp:** 2026-12-23 00:25 IST
 - **Branch:** `turn-9-nemotron-presets` (from `main` at `9d04239`)
-- **Commit SHA:** Merge commit of `turn-9-nemotron-presets`
+- **Commit SHA:** `136aa8b` (merge `eeb4289`)
+- **Status:** Reverted in Turn 10 by `fcae1e4`. The rest of this file is the original record, and it describes code that is no longer in the tree. See [Turn 10](2026-12-23_1545_turn-10_revert-nvidia-closeout.md) and `ADR-009`.
 
 ## 1. Functional completeness
 - Three $0 presets call NVIDIA NIM directly: `nemotron_bolt`, `nemotron_lightning`, and `nemotron_super`. Models, timeouts, and reasoning settings follow the approved plan and are listed in `ADR-009`.
