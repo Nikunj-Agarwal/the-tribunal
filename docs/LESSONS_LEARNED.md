@@ -91,3 +91,6 @@ Generalizable rules distilled from Turns 1–12 of **The Tribunal**. Read this d
 
 30. **Compare the ledger with the provider's own meter after paid runs.**
     A timed-out call returns no usage data, so the app records $0 while the provider may still bill it. Only an outside total can show that gap.
+
+31. **Run paid checks one at a time when the balance is low.**
+    OpenRouter counts calls in flight against the remaining credit, so parallel runs can get HTTP 402 before the money is spent. The app's own caps do not see the provider's balance.
