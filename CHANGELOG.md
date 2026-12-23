@@ -4,6 +4,27 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 11 — 2026-12-23 16:20 IST — Gate B Token Budget, Status Pill, and Restricted Audit Retry
+#### Fixed
+- Gate B audits on reasoning models could spend their whole output budget on hidden reasoning and return empty or cut-off JSON. Every preset now gives `gate_b_auditor` `max_tokens: 6144` and `timeout_s: 60` (`ADR-010`).
+- `EMPTY_RESPONSE_CONTENT` and `GATE_B_PARSE_ERROR` messages now include `finish_reason`, on the card and in the log. `length` is explained as a token-limit cut-off.
+
+#### Added
+- `POST /api/runs/{run_id}/retry-audit/{role_id}` and a **Retry Audit** button, only for audits that failed to execute. A passed or flagged audit returns HTTP 400.
+- A Gate B status pill in the run header, and a `Gate B` badge in Past Runs. `GET /api/runs` already returned `gate_b_enabled`; a test now covers it.
+- Optional `max_tokens` and `reasoning_max_tokens` per model selection. Config loading rejects `reasoning_max_tokens` together with `reasoning_effort`.
+- 33 tests, `ADR-010`, and lessons 27 and 28.
+
+#### Changed
+- The client's built-in Gate B defaults match the config (6144 tokens, 60s). Two test assertions that pinned the old limits now expect the new ones.
+- Audit retries also check the run cap before starting, and share the limit of 20 retries per hour with agent retries.
+- `SPEC.md` covers these three additions, with the owner's approval. No invariant changed.
+- Backfilled the Turn 10 SHAs `7cb618d` / `e448992`.
+
+#### Known limits
+- No live model call was made in this turn.
+- `DESIGN_SPEC.md` does not list the new control and status yet, because changing it needs separate approval.
+
 ### Turn 10 — 2026-12-23 15:45 IST — Revert the NVIDIA Presets and Close Out
 #### Removed
 - Everything Turn 9 added to the code: the three `nemotron_*` presets, the NVIDIA client path, `ALLOW_PAID_PRESETS`, and 39 tests (revert `fcae1e4`). OpenRouter is the only model provider again (`ADR-009`).

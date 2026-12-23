@@ -1583,13 +1583,59 @@ async def test_preset_timeout_overrides_the_stage_default_on_every_call_path(
     # An explicit argument still wins over the preset.
     await client.chat_completion(ping, preset_name="free", stage="judge", timeout_s=5.0)
 
-    assert [req.timeout["read"] for req in recorded] == [60.0, 30.0, 75.0, 60.0, 5.0]
+    assert [req.timeout["read"] for req in recorded] == [60.0, 60.0, 75.0, 60.0, 5.0]
 
 
 @pytest.mark.parametrize("timeout_s", [0, -1, 121])
 def test_model_selection_rejects_timeouts_outside_the_recovery_window(timeout_s: float) -> None:
     with pytest.raises(ValidationError):
         ModelSelection(primary="a/b", fallback="c/d", timeout_s=timeout_s)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            {"reasoning_effort": "low", "reasoning_max_tokens": 1500, "max_tokens": 6144},
+            "mutually exclusive",
+        ),
+        ({"reasoning_max_tokens": 1500}, "needs a larger max_tokens"),
+        ({"reasoning_max_tokens": 6144, "max_tokens": 6144}, "needs a larger max_tokens"),
+        ({"max_tokens": 0}, "greater than 0"),
+    ],
+)
+def test_model_selection_rejects_conflicting_token_settings(
+    fields: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        ModelSelection(primary="a/b", fallback="c/d", **fields)
+
+
+async def test_configured_token_limits_reach_the_request_with_one_reasoning_control(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+) -> None:
+    pair = {"primary": "a/b", "fallback": "c/d"}
+    transport, recorded = _build_mock_transport([_ok_completion("pong", cost=0.0)] * 4)
+    client = _make_client(memory_db, assets, transport)
+    ping = [{"role": "user", "content": "ping"}]
+    budgeted = ModelSelection(**pair, max_tokens=6144, reasoning_max_tokens=1500)
+    for selection in (
+        budgeted,
+        ModelSelection(**pair, max_tokens=5000, reasoning_effort="low"),
+        ModelSelection(**pair),
+    ):
+        await client.chat_completion(ping, model_selection=selection, stage="gate_b_auditor")
+    # A client-wide override still wins over the config file.
+    client.max_tokens = 99
+    await client.chat_completion(ping, model_selection=budgeted, stage="gate_b_auditor")
+
+    assert [(r.body["max_tokens"], r.body.get("reasoning")) for r in recorded] == [
+        (6144, {"max_tokens": 1500}),
+        (5000, {"effort": "low"}),
+        (6144, None),
+        (99, {"max_tokens": 1500}),
+    ]
 
 
 def test_openrouter_base_url_env_override_and_validation(

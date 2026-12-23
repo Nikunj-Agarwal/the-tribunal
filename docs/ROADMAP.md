@@ -107,7 +107,13 @@
 - [x] **Turn 9 — Nemotron Presets on NVIDIA NIM & Paid-Preset Gate** *(Commit `136aa8b`, merge `eeb4289`; **reverted in Turn 10**)*
   - Three $0 NVIDIA NIM presets and an `ALLOW_PAID_PRESETS` switch. Neither is in the current code, and the open tasks for them are dropped (`ADR-009`).
 
-- [x] **Turn 10 — Revert Turn 9 & Submission Close-Out** *(Branch `turn-10-revert-nvidia-closeout`, revert `fcae1e4`)*
+- [x] **Turn 10 — Revert Turn 9 & Submission Close-Out** *(Commit `7cb618d`, merge `e448992`, revert `fcae1e4`)*
   - Code is back to the Turn 8 state (`9d04239`), with OpenRouter as the only provider. `261 passed`, zero warnings.
   - Synced the docs with the live run, and backfilled the Turn 8 follow-up and Turn 9 SHAs.
   - Ran the fresh-clone setup check left open in Turn 8.
+
+- [x] **Turn 11 — Gate B Token Budget, Status Pill & Restricted Audit Retry** *(Branch `turn-11-gate-b-budget-and-retry`)*
+  - Gate B gets `max_tokens: 6144` and 60s on every preset, one reasoning control per request, and `finish_reason` in its errors (`ADR-010`).
+  - Run-header Gate B status, a Past Runs badge, and **Retry Audit** for audits that failed to execute. `294 passed`, zero warnings.
+  - [ ] Confirm the new budget with a live Gate B run on a paid preset.
+  - [ ] Add the Retry Audit control and the header status to `DESIGN_SPEC.md` (needs the owner's approval).

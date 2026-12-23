@@ -103,3 +103,18 @@
 - **Evidence:** 300 offline tests passed. The project owner reports testing the presets live with Gate B. No run ID, ledger row, or report from that test is in this repository, so no live result is claimed here. The Turn 9 record was written before any live call.
 - **Trade-off:** Without paid credits, the app depends on OpenRouter's free tier, which is slow and often refuses requests (`ADR-006`). The paid presets and live Gate B audits are still not measured (`docs/BENCHMARK.md`).
 - **To bring it back:** Revert `fcae1e4`. Merging the old branch again would change nothing, because Git already counts it as merged. The full original ADR is in `git show eeb4289:docs/DECISIONS.md`.
+
+## ADR-010: Gate B Token Budget, and Audit Retries for Execution Errors Only
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Problem:** The project owner ran Gate B live on `deepseek/deepseek-v4.1-flash-1214`. Some audits failed with `EMPTY_RESPONSE_CONTENT`, and one returned JSON cut off at column 1255 (`Unterminated string`). No run ID or ledger row from that session is in this repository.
+- **Cause:** OpenRouter counts hidden reasoning and the visible reply against one `max_tokens`. Gate B had 4096. A long reasoning phase leaves little or nothing for the JSON, and those tokens are still billed. The old error text did not include `finish_reason`, so the card could not show this.
+- **Decision (budget):** Every preset sets `max_tokens: 6144` and `timeout_s: 60` for `gate_b_auditor`, and keeps `reasoning_effort: "low"`. Both limits live in `config/models.json`. The error on the card and in the log now names `finish_reason`, for empty replies and for unusable audit JSON.
+- **Why `low` effort and not a token budget:** OpenRouter's catalog lists `max`, `high`, `low`, and `none` for this model, so `minimal` is not available. OpenRouter documents `low` as about 20% of `max_tokens`, or roughly 1,200 tokens here. That is a target and not a hard limit on every provider.
+- **One reasoning control:** OpenRouter accepts `reasoning.effort` or `reasoning.max_tokens`, not both. `reasoning_max_tokens` is a new optional field. Config loading rejects a role that sets both, or a reasoning budget that leaves no room for the reply.
+- **Side effect on routing:** On 23 December the catalog listed one provider of this model with a 4096-token output limit, and it was also the cheapest one per input token. OpenRouter documents that it routes only to providers that support the requested `max_tokens`, so 6144 also skips that provider.
+- **Decision (retry):** `POST /api/runs/{run_id}/retry-audit/{role_id}` repeats an audit only when the stored result has an `error_code`. A passed or flagged audit returns `400`.
+- **Why only execution errors:** A failed audit says nothing about the output, so repeating it hides nothing. A finished audit is evidence. Model answers vary between calls, so a retry button on a flag would let anyone ask again until the flag disappears. A clean pass is final for the same reason. The rule is enforced in the orchestrator, so hiding the button is not the protection.
+- **Limits kept:** A retry uses the shared retry rate limit, the run, daily, and lifetime caps, the call limit, and the one-task-per-run guard. Prior ledger rows are never touched. The run's status and message are restored afterwards.
+- **Trade-off:** While an audit is retried, the run is `RUNNING_GATE_B` and Human Judgment is locked. The card shows only the latest failure; earlier error codes are in the ledger, but their messages are not. A reply that used all 6144 tokens within 60 seconds would need about 100 tokens a second, so a slow provider can still time out, which is retryable.
+- **Not measured:** No live call was made with the new settings.

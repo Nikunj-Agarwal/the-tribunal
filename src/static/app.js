@@ -1013,11 +1013,25 @@ function retryState(detail, card) {
   return { offered: true, reason: null };
 }
 
+/** Mirror the audit retry rules. Only an audit that failed to execute can be repeated. */
+function auditRetryState(detail, card) {
+  if (gateBState(detail, card) !== "failed") {
+    return { offered: false, reason: null };
+  }
+  if (!isTerminal(detail.status)) {
+    return { offered: false, reason: "Retry opens once the run finishes." };
+  }
+  if (systemCapReached() || detail.budget.spend_summary.exceeded_caps.includes("run")) {
+    return { offered: false, reason: "Retry is paused: a budget cap is reached." };
+  }
+  return { offered: true, reason: null };
+}
+
 function allAdvocatesPassed(detail) {
   return detail.protocol.advocates.every((card) => card.status === "PASSED");
 }
 
-async function retryAgent(session, roleId) {
+async function requestRetry(session, roleId, { audit }) {
   if (session.retryPending) {
     return;
   }
@@ -1027,7 +1041,8 @@ async function retryAgent(session, roleId) {
   const base = `/api/runs/${encodeURIComponent(session.runId)}`;
   let accepted = false;
   try {
-    await api(`${base}/retry/${encodeURIComponent(roleId)}`, { method: "POST" });
+    const action = audit ? "retry-audit" : "retry";
+    await api(`${base}/${action}/${encodeURIComponent(roleId)}`, { method: "POST" });
     accepted = true;
   } catch (error) {
     noteBudgetError(error);
@@ -1038,7 +1053,7 @@ async function retryAgent(session, roleId) {
     return;
   }
   if (accepted) {
-    announce(`Retrying ${roleLabel(roleId)}.`);
+    announce(`Retrying ${audit ? "the Gate B audit of " : ""}${roleLabel(roleId)}.`);
     session.reconnectAttempts = 0;
     openStream(session);
   } else {
@@ -1049,14 +1064,50 @@ async function retryAgent(session, roleId) {
 
 /* ---------- Rendering: run header and pipeline ---------- */
 
+/**
+ * Describe the audits as separate counts. This is never a score: it says how many outputs were
+ * audited and how, and nothing about any verdict.
+ */
+function gateBSummary(detail) {
+  if (!detail.gate_b_enabled) {
+    return { kind: "off", text: "Gate B: OFF" };
+  }
+  const passed = allCards(detail).filter((card) => card.status === "PASSED");
+  const states = passed.map((card) => gateBState(detail, card));
+  const count = (...names) => states.filter((name) => names.includes(name)).length;
+  const audited = count("passed", "flagged", "failed");
+  if (detail.status === "RUNNING_GATE_B") {
+    return { kind: "active", text: `Gate B: auditing ${audited}/${passed.length}` };
+  }
+  if (!isTerminal(detail.status)) {
+    return { kind: "off", text: "Gate B: waiting" };
+  }
+  if (audited === 0) {
+    return { kind: "off", text: "Gate B: not run" };
+  }
+  const flagged = count("flagged");
+  const unaudited = passed.length - count("passed", "flagged");
+  const parts = [`${count("passed")}/${passed.length} clean`];
+  if (flagged) {
+    parts.push(`${flagged} flagged`);
+  }
+  if (unaudited) {
+    parts.push(`${unaudited} unaudited`);
+  }
+  return {
+    kind: unaudited ? "failed" : flagged ? "flagged" : "passed",
+    text: `Gate B: ${parts.join(" · ")}`
+  };
+}
+
 function renderRunHeader(detail) {
   const failed = ["FAILED_STAGE_1", "PARTIAL_FAILURE", "BUDGET_EXCEEDED"].includes(detail.status);
   const meta = [
     `Case ${detail.case_id}`,
     `Preset ${detail.preset_name}`,
-    `Started ${formatTime(detail.created_at)}`,
-    detail.gate_b_enabled ? "Gate B on" : "Gate B off"
+    `Started ${formatTime(detail.created_at)}`
   ];
+  const gateB = gateBSummary(detail);
   if (detail.simulate_failure_role) {
     meta.push(`Failure test: ${roleLabel(detail.simulate_failure_role)}`);
   }
@@ -1071,6 +1122,7 @@ function renderRunHeader(detail) {
         className: `status-badge ${failed ? "is-failed" : ""}`,
         text: RUN_STATUS_LABELS[detail.status] || detail.status
       }),
+      el("span", { className: `gate-badge gate-pill is-${gateB.kind}`, text: gateB.text }),
       el("code", { text: detail.run_id })
     ),
     el("p", { className: "muted", text: meta.join(" · ") }),
@@ -1199,12 +1251,14 @@ function renderCards(session) {
   for (const [grid, cards, build] of grids) {
     cards.forEach((card, index) => {
       const retry = retryState(detail, card);
+      const auditRetry = auditRetryState(detail, card);
       const signature = JSON.stringify([
         card,
         describeStatus(detail, card),
         gateBState(detail, card),
         retry,
-        retry.offered ? session.retryPending : null,
+        auditRetry,
+        retry.offered || auditRetry.offered ? session.retryPending : null,
         session.retryErrors.get(card.role_id) || null
       ]);
       const existing = grid.children[index];
@@ -1343,7 +1397,8 @@ function gateBSection(session, card) {
       el("span", { className: "gate-badge is-failed", text: "Gate B audit failed" }),
       el("p", {}, el("code", { text: audit.error_code })),
       el("p", { text: audit.error_message }),
-      el("p", { text: "This output is unaudited. Its Gate A pass still stands." })
+      el("p", { text: "This output is unaudited. Its Gate A pass still stands." }),
+      retryControls(session, card, auditRetryState(session.detail, card), { audit: true })
     );
   }
   const flagged = audit.checks.filter((check) => !check.passed).length;
@@ -1433,26 +1488,31 @@ function provenance(card) {
   return el("p", { className: "provenance", text: parts.join(" · ") });
 }
 
-function retrySection(session, card) {
-  const retry = retryState(session.detail, card);
+/** The retry button, or the reason it is missing. The API rejects a completed audit too. */
+function retryControls(session, card, retry, { audit }) {
+  const label = audit ? "Retry Audit" : "Retry Agent";
   const errors = session.retryErrors.get(card.role_id);
   const pending = session.retryPending === card.role_id;
   return [
     retry.offered
       ? el("button", {
           className: "button button-danger",
-          text: pending ? "Retrying…" : "Retry Agent",
+          text: pending ? "Retrying…" : label,
           attrs: {
             type: "button",
             disabled: session.retryPending !== null,
-            "aria-label": `Retry Agent: ${roleLabel(card.role_id)}`
+            "aria-label": `${label}: ${roleLabel(card.role_id)}`
           },
-          on: { click: () => retryAgent(session, card.role_id) }
+          on: { click: () => requestRetry(session, card.role_id, { audit }) }
         })
       : null,
     retry.reason ? el("p", { className: "muted", text: retry.reason }) : null,
     errors ? errorList(errors) : null
   ];
+}
+
+function retrySection(session, card) {
+  return retryControls(session, card, retryState(session.detail, card), { audit: false });
 }
 
 function violationLines(gate) {
@@ -2149,12 +2209,17 @@ async function openArchive() {
               }
             },
             el("strong", { text: run.case_id }),
-            el("span", {
-              className: `status-badge ${
-                isTerminal(run.status) && run.status !== "COMPLETED" ? "is-failed" : ""
-              }`,
-              text: RUN_STATUS_LABELS[run.status] || run.status
-            }),
+            el(
+              "span",
+              { className: "archive-badges" },
+              run.gate_b_enabled ? el("span", { className: "gate-badge", text: "Gate B" }) : null,
+              el("span", {
+                className: `status-badge ${
+                  isTerminal(run.status) && run.status !== "COMPLETED" ? "is-failed" : ""
+                }`,
+                text: RUN_STATUS_LABELS[run.status] || run.status
+              })
+            ),
             el("span", { className: "archive-title", text: run.case_title }),
             el("span", {
               className: "muted",

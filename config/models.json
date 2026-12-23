@@ -19,6 +19,7 @@
         "primary": "openrouter/free",
         "fallback": "z-ai/glm-5.3:free",
         "reasoning_effort": "low",
+        "max_tokens": 6144,
         "timeout_s": 60
       },
       "role_overrides": {}
@@ -37,7 +38,9 @@
       "gate_b_auditor": {
         "primary": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "deepseek/deepseek-v4.1-flash-1017",
-        "reasoning_effort": "low"
+        "reasoning_effort": "low",
+        "max_tokens": 6144,
+        "timeout_s": 60
       },
       "role_overrides": {}
     },
@@ -55,7 +58,9 @@
       "gate_b_auditor": {
         "primary": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "deepseek/deepseek-v4.1-flash-1017",
-        "reasoning_effort": "low"
+        "reasoning_effort": "low",
+        "max_tokens": 6144,
+        "timeout_s": 60
       },
       "role_overrides": {}
     },
@@ -75,7 +80,9 @@
       "gate_b_auditor": {
         "primary": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "deepseek/deepseek-v4.1-flash-1017",
-        "reasoning_effort": "low"
+        "reasoning_effort": "low",
+        "max_tokens": 6144,
+        "timeout_s": 60
       },
       "role_overrides": {
         "jon_snow": {

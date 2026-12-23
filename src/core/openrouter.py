@@ -62,13 +62,14 @@ DEFAULT_OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completi
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_ADVOCATE_MAX_TOKENS = 4096
 DEFAULT_JUDGE_MAX_TOKENS = 8192
-DEFAULT_GATE_B_MAX_TOKENS = 4096
+DEFAULT_GATE_B_MAX_TOKENS = 6144
 DEFAULT_PAID_CALL_RESERVATION_USD = 0.02
 # Audits use a cheap model, so a full-size reservation would block most of a parallel round.
 DEFAULT_GATE_B_CALL_RESERVATION_USD = 0.005
 FREE_ROUTER_MODEL_ID = "openrouter/free"
 MAX_MODEL_ID_LENGTH = 128
 MAX_ERROR_DETAIL_CHARS = 300
+MAX_FINISH_REASON_CHARS = 40
 # HTTP 429 on the primary model: bounded waits before switching to the fallback.
 MAX_PRIMARY_RATE_LIMIT_RETRIES = 2
 # HTTP 200 with no content from the primary model: ask it again before failing.
@@ -167,6 +168,7 @@ class RawLLMResponse:
     latency_ms: int
     fallback_used: bool
     http_attempts: int
+    finish_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -486,7 +488,26 @@ def _rate_limit_wait_s(retry_index: int, retry_after_s: float | None) -> float:
     return base_s + random.uniform(0.0, RATE_LIMIT_JITTER_MAX_S)
 
 
-def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
+def _extract_finish_reason(choice: Mapping[str, Any]) -> str | None:
+    """Return the provider's stop reason as one short, safe line, or None when absent."""
+    raw = choice.get("finish_reason")
+    if not isinstance(raw, str):
+        return None
+    return _sanitize_error_detail(raw)[:MAX_FINISH_REASON_CHARS] or None
+
+
+def _describe_finish_reason(finish_reason: str | None) -> str:
+    """Explain a stop reason, naming the token limit when it cut the reply short."""
+    if finish_reason != "length":
+        return f"finish_reason={finish_reason or 'not reported'}"
+    return (
+        "finish_reason=length: the reply hit max_tokens, which hidden reasoning and the "
+        "visible answer share"
+    )
+
+
+def _extract_content_from_http_200(payload: Mapping[str, Any]) -> tuple[str, str | None]:
+    """Return the reply text and its ``finish_reason``, raising when there is no text."""
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
         raise OpenRouterResponseError(
@@ -505,13 +526,24 @@ def _extract_content_from_http_200(payload: Mapping[str, Any]) -> str:
             "OpenRouter HTTP 200 payload missing choices[0].message object.",
             error_code="MISSING_MESSAGE",
         )
+    finish_reason = _extract_finish_reason(first_choice)
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():
         raise OpenRouterResponseError(
-            "OpenRouter HTTP 200 payload has empty choices[0].message.content.",
+            "OpenRouter HTTP 200 payload has empty choices[0].message.content "
+            f"({_describe_finish_reason(finish_reason)}).",
             error_code="EMPTY_RESPONSE_CONTENT",
         )
-    return content
+    return content, finish_reason
+
+
+def _build_reasoning_payload(selection: ModelSelection) -> dict[str, str | int] | None:
+    """Build OpenRouter's ``reasoning`` object with exactly one control, or None."""
+    if selection.reasoning_max_tokens is not None:
+        return {"max_tokens": selection.reasoning_max_tokens}
+    if selection.reasoning_effort is not None:
+        return {"effort": selection.reasoning_effort}
+    return None
 
 
 def _build_gate_a_retry_messages(
@@ -545,7 +577,7 @@ class OpenRouterClient:
         transport: httpx.AsyncBaseTransport | None = None,
         advocate_timeout_s: float = 45.0,
         judge_timeout_s: float = 60.0,
-        gate_b_timeout_s: float = 30.0,
+        gate_b_timeout_s: float = 60.0,
         max_tokens: int | None = None,
         advocate_max_tokens: int = DEFAULT_ADVOCATE_MAX_TOKENS,
         judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
@@ -612,9 +644,12 @@ class OpenRouterClient:
         """
         return None
 
-    def _resolve_max_tokens(self, stage: StageType) -> int:
+    def _resolve_max_tokens(self, stage: StageType, selection: ModelSelection) -> int:
+        """Prefer the client-wide override, then ``config/models.json``, then the default."""
         if self.max_tokens is not None:
             return self.max_tokens
+        if selection.max_tokens is not None:
+            return selection.max_tokens
         if stage == "advocate":
             return self.advocate_max_tokens
         if stage == "judge":
@@ -825,7 +860,7 @@ class OpenRouterClient:
         max_tokens: int,
         fallback_used: bool,
         http_attempts: int,
-        reasoning_effort: Literal["low", "medium", "high"] | None = None,
+        reasoning: dict[str, str | int] | None = None,
     ) -> _SingleHttpOutcome:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
@@ -840,8 +875,8 @@ class OpenRouterClient:
             "response_format": {"type": "json_object"},
             "usage": {"include": True},
         }
-        if reasoning_effort is not None:
-            request_body["reasoning"] = {"effort": reasoning_effort}
+        if reasoning is not None:
+            request_body["reasoning"] = reasoning
 
         started_at = time.perf_counter()
         try:
@@ -941,6 +976,7 @@ class OpenRouterClient:
 
         response_error: OpenRouterResponseError | None = None
         content = ""
+        finish_reason: str | None = None
         err_obj = payload.get("error")
         if err_obj is not None:
             err_msg = (
@@ -955,7 +991,7 @@ class OpenRouterClient:
             )
         else:
             try:
-                content = _extract_content_from_http_200(payload)
+                content, finish_reason = _extract_content_from_http_200(payload)
             except OpenRouterResponseError as exc:
                 response_error = exc
 
@@ -980,6 +1016,7 @@ class OpenRouterClient:
                 latency_ms=latency_ms,
                 fallback_used=fallback_used,
                 http_attempts=http_attempts,
+                finish_reason=finish_reason,
             ),
             tokens_in=tokens_in,
             tokens_out=tokens_out,
@@ -1041,7 +1078,7 @@ class OpenRouterClient:
                     max_tokens=max_tokens,
                     fallback_used=is_fallback,
                     http_attempts=http_attempts,
-                    reasoning_effort=model_selection.reasoning_effort,
+                    reasoning=_build_reasoning_payload(model_selection),
                 )
             except BaseException as exc:
                 self._settle_interrupted_call(ticket, exc)
@@ -1077,13 +1114,15 @@ class OpenRouterClient:
                 empty_reply_retries += 1
                 self._settle_call(ticket, "RETRIED", error.error_code)
                 logger.warning(
-                    "Primary model %s returned an empty reply for role=%s (answered by %s); "
-                    "retry %d/%d.",
+                    "Primary model %s returned an empty reply for role=%s (answered by %s, "
+                    "%d output tokens); retry %d/%d. %s",
                     model_selection.primary,
                     role_id,
                     outcome.model_id,
+                    outcome.tokens_out,
                     empty_reply_retries,
                     MAX_PRIMARY_EMPTY_REPLY_RETRIES,
+                    error,
                 )
                 continue
             if is_fallback or not outcome.retryable:
@@ -1168,7 +1207,9 @@ class OpenRouterClient:
             resolved_timeout_s = self.gate_b_timeout_s
 
         resolved_max_tokens = (
-            max_tokens if max_tokens is not None else self._resolve_max_tokens(stage)
+            max_tokens
+            if max_tokens is not None
+            else self._resolve_max_tokens(stage, resolved_selection)
         )
 
         try:
@@ -1213,7 +1254,7 @@ class OpenRouterClient:
         )
         if model_selection.timeout_s is not None:
             timeout_s = model_selection.timeout_s
-        resolved_max_tokens = self._resolve_max_tokens(stage)
+        resolved_max_tokens = self._resolve_max_tokens(stage, model_selection)
         total_tokens_in = 0
         total_tokens_out = 0
         total_cost_dec = Decimal("0")
@@ -1472,17 +1513,35 @@ class OpenRouterClient:
                 timeout_s=(
                     self.gate_b_timeout_s if selection.timeout_s is None else selection.timeout_s
                 ),
-                max_tokens=self._resolve_max_tokens("gate_b_auditor"),
+                max_tokens=self._resolve_max_tokens("gate_b_auditor", selection),
                 run_id=run_id,
                 reservation_usd=self.gate_b_call_reservation_usd,
             )
         except _AttemptFailure as failure:
+            logger.warning(
+                "Gate B audit failed for role=%s [%s]: %s",
+                ledger_role_id,
+                failure.cause.error_code,
+                failure.cause,
+            )
             return gate_b_failure(failure.model_id, failure.cause.error_code, str(failure.cause))
         except OpenRouterError as exc:
             return gate_b_failure(selection.primary, exc.error_code, str(exc))
 
         try:
             result = parse_gate_b_reply(raw.content, raw.model_id)
+            if result.error_code is not None:
+                # First, so that clipping a long parser message cannot remove it.
+                stop = _describe_finish_reason(raw.finish_reason)
+                result = gate_b_failure(
+                    raw.model_id, result.error_code, f"({stop}) {result.error_message}"
+                )
+                logger.warning(
+                    "Gate B audit reply was unusable for role=%s [%s]: %s",
+                    ledger_role_id,
+                    result.error_code,
+                    result.error_message,
+                )
         except BaseException as exc:
             # The call is already billed, so its row must exist whatever happens here.
             self._settle_interrupted_call(ticket, exc)

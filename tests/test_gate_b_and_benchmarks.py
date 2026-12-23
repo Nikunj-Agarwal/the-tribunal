@@ -24,6 +24,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.api import create_app
+from src.api.rate_limit import SlidingWindowRateLimiter
 from src.core import orchestrator as orchestrator_module
 from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, AssetBundle, load_asset_bundle
 from src.core.gate_b import (
@@ -41,6 +42,7 @@ from src.core.openrouter import (
     CallLimitReachedError,
     OpenRouterClient,
     OpenRouterConfigError,
+    OpenRouterResponseError,
 )
 from src.core.orchestrator import ALL_ROLE_IDS
 from src.core.schemas import AdvocateBrief, JudgeRuling, ModelsConfig
@@ -52,6 +54,7 @@ from src.db import (
     init_db,
     list_ledger_entries,
     list_runs,
+    record_ledger_entry,
     session_scope,
     set_gate_b_result,
     upsert_agent_output,
@@ -570,6 +573,67 @@ async def test_audit_failure_is_loud_and_leaves_every_output_intact(
     assert SECRET not in json.dumps(detail)
 
 
+def _cut_off(content: str) -> httpx.Response:
+    """A reply that ran out of output tokens."""
+    choice = {"message": {"content": content}, "finish_reason": "length"}
+    usage = {"prompt_tokens": 100, "completion_tokens": 6144, "cost": 0.001}
+    return httpx.Response(200, json={"model": "m", "choices": [choice], "usage": usage})
+
+
+@pytest.mark.parametrize(
+    ("content", "error_code"),
+    [
+        ("", "EMPTY_RESPONSE_CONTENT"),
+        (json.dumps(_audit_reply())[:400], "GATE_B_PARSE_ERROR"),
+    ],
+    ids=["empty", "truncated-json"],
+)
+async def test_token_starved_audits_name_the_token_limit_on_the_card_and_in_the_log(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    caplog: pytest.LogCaptureFixture,
+    content: str,
+    error_code: str,
+) -> None:
+    detail, _ = await _run(assets, memory_db, lambda _: _cut_off(content))
+    audit = _cards(detail)["jon_snow"]["gate_b_result"]
+    assert audit["error_code"] == error_code
+    assert "finish_reason=length" in audit["error_message"]
+    assert "max_tokens" in audit["error_message"]
+    logged = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("jon_snow:gate_b" in line and "finish_reason=length" in line for line in logged)
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "expected"),
+    [
+        ("stop", "finish_reason=stop"),
+        (None, "finish_reason=not reported"),
+        ({"odd": 1}, "finish_reason=not reported"),
+        (f"{SECRET}\n" + "x" * 500, "finish_reason=[REDACTED"),
+    ],
+)
+async def test_other_finish_reasons_are_reported_without_blaming_the_token_limit(
+    memory_db: sessionmaker[Session], assets: AssetBundle, finish_reason: Any, expected: str
+) -> None:
+    choice = {"message": {"content": " "}, "finish_reason": finish_reason}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"choices": [choice]}))
+    client = OpenRouterClient(
+        session_factory=memory_db,
+        models_config=assets.models_config.data,
+        api_key="sk-or-test-key-000111222",
+        transport=transport,
+    )
+    with pytest.raises(OpenRouterResponseError) as caught:
+        await client.chat_completion([{"role": "user", "content": "x"}], preset_name="free")
+    message = str(caught.value)
+    assert caught.value.error_code == "EMPTY_RESPONSE_CONTENT"
+    assert expected in message
+    assert "max_tokens" not in message
+    assert SECRET not in message
+    assert len(message) < 200
+
+
 async def test_budget_cap_during_audits_keeps_the_completed_run(
     memory_db: sessionmaker[Session], assets: AssetBundle
 ) -> None:
@@ -802,6 +866,338 @@ async def test_client_errors_keep_their_own_code_on_agent_cards(
 
 
 # ---------------------------------------------------------------------------
+# Retry Audit
+# ---------------------------------------------------------------------------
+
+
+class _Auditor:
+    """Audit handler that gives Jon Snow ``first`` until ``jon`` is replaced."""
+
+    def __init__(self, first: Handler) -> None:
+        self.jon = first
+
+    def __call__(self, call: Call) -> httpx.Response | Awaitable[httpx.Response]:
+        return self.jon(call) if call.role_id == "jon_snow" else _reply(_audit_reply())
+
+
+def _retry_url(run_id: str, role_id: str = "jon_snow") -> str:
+    return f"/api/runs/{run_id}/retry-audit/{role_id}"
+
+
+def _http_500(_: Call) -> httpx.Response:
+    return httpx.Response(500, json={"error": {"message": "upstream down"}})
+
+
+@pytest.mark.parametrize(
+    ("failure", "error_code"),
+    [
+        (lambda _: _cut_off(""), "EMPTY_RESPONSE_CONTENT"),
+        (lambda _: _cut_off('{"checks": ['), "GATE_B_PARSE_ERROR"),
+        (_raise_timeout, "OPENROUTER_TIMEOUT"),
+        (_http_500, "HTTP_500"),
+    ],
+    ids=["empty", "parse", "timeout", "http"],
+)
+@pytest.mark.parametrize("flagged", [(), ("no_hindsight",)], ids=["clean", "flag"])
+async def test_retry_audit_repeats_only_the_failed_audit_and_keeps_every_ledger_row(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    failure: Handler,
+    error_code: str,
+    flagged: tuple[str, ...],
+) -> None:
+    auditor = _Auditor(failure)
+    transport, calls = _transport(assets, auditor)
+    async with _app(assets, memory_db, transport) as (app, http):
+        # A failed judge shows that the retry restores the earned status and message.
+        run_id = await _start(http, assets, simulate_failure_role="judge_b_mill")
+        before = await _finish(app, http, run_id)
+        assert before["status"] == "PARTIAL_FAILURE"
+        assert _cards(before)["jon_snow"]["gate_b_result"]["error_code"] == error_code
+
+        auditor.jon = lambda _: _reply(_audit_reply(*flagged))
+        sent = len(calls)
+        response = await http.post(_retry_url(run_id))
+        assert response.status_code == 202, response.text
+        assert response.json() == {
+            "run_id": run_id,
+            "role_id": "jon_snow",
+            "status": "RUNNING_GATE_B",
+        }
+        after = await _finish(app, http, run_id)
+
+    # One new request: the audit of Jon Snow's own output, with no peer text.
+    [retry] = calls[sent:]
+    assert (retry.role_id, retry.is_audit) == ("jon_snow", True)
+    assert set(re.findall(r"MARK-([a-z_]+)-END", retry.prompt)) == {"jon_snow"}
+
+    assert (after["status"], after["error_message"]) == (
+        before["status"],
+        before["error_message"],
+    )
+    cards_before, cards_after = _cards(before), _cards(after)
+    audit = cards_after["jon_snow"].pop("gate_b_result")
+    assert (audit["passed"], audit["error_code"]) == (not flagged, None)
+    cards_before["jon_snow"].pop("gate_b_result")
+    assert cards_after == cards_before
+
+    rows_before = before["budget"]["ledger_entries"]
+    rows_after = after["budget"]["ledger_entries"]
+    assert rows_after[: len(rows_before)] == rows_before
+    [new_row] = rows_after[len(rows_before) :]
+    assert (new_row["role_id"], new_row["status"]) == ("jon_snow:gate_b", "SUCCEEDED")
+    assert any(
+        (row["role_id"], row["error_code"]) == ("jon_snow:gate_b", error_code)
+        for row in rows_before
+    )
+
+
+async def test_an_audit_that_fails_again_stays_loud_and_retryable(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    auditor = _Auditor(_http_500)
+    transport, _ = _transport(assets, auditor)
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets)
+        await _finish(app, http, run_id)
+        auditor.jon = lambda _: _reply("not json")
+        for _ in range(2):
+            assert (await http.post(_retry_url(run_id))).status_code == 202
+            detail = await _finish(app, http, run_id)
+            assert detail["status"] == "COMPLETED"
+            audit = _cards(detail)["jon_snow"]["gate_b_result"]
+            assert audit["error_code"] == "GATE_B_PARSE_ERROR"
+    rows = [e for e in detail["budget"]["ledger_entries"] if e["role_id"] == "jon_snow:gate_b"]
+    assert [row["error_code"] for row in rows] == [
+        "HTTP_500",
+        "GATE_B_PARSE_ERROR",
+        "GATE_B_PARSE_ERROR",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("flagged", "outcome"), [((), "PASSED"), (("fair_opposition",), "FLAGGED")]
+)
+async def test_a_completed_audit_can_never_be_retried(
+    memory_db: sessionmaker[Session],
+    assets: AssetBundle,
+    flagged: tuple[str, ...],
+    outcome: str,
+) -> None:
+    failing = _Auditor(_http_500)
+    transport, calls = _transport(assets, failing)
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets)
+        await _finish(app, http, run_id)
+        # The result of a retry is as final as the result of a first audit.
+        failing.jon = lambda _: _reply(_audit_reply(*flagged))
+        assert (await http.post(_retry_url(run_id))).status_code == 202
+        before, sent = await _finish(app, http, run_id), len(calls)
+        for role_id in ("jon_snow", "judge_a_kant"):
+            response = await http.post(_retry_url(run_id, role_id))
+            assert response.status_code == 400
+            assert "cannot be retried" in response.json()["detail"]
+        assert outcome in (await http.post(_retry_url(run_id))).json()["detail"]
+        after = await _finish(app, http, run_id)
+    assert len(calls) == sent
+    assert after == before
+
+
+async def test_retry_audit_refuses_outputs_without_a_failed_audit_and_unknown_targets(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    transport, calls = _transport(assets, _http_500)
+    async with _app(assets, memory_db, transport) as (app, http):
+        off = await _start(http, assets, gate_b_enabled=False)
+        await _finish(app, http, off)
+        partial = await _start(http, assets, simulate_failure_role="judge_b_mill")
+        await _finish(app, http, partial)
+        blocked = await _start(http, assets, simulate_failure_role="grey_worm")
+        await _finish(app, http, blocked)
+        sent = len(calls)
+        for run_id, role_id, expected in (
+            (off, "jon_snow", 409),  # Gate B was off, so there is no audit.
+            (partial, "judge_b_mill", 409),  # Failed Gate A, so there is nothing to audit.
+            (blocked, "jon_snow", 409),  # Stage 1 failed, so no audit has started.
+            (partial, "nobody", 404),
+            ("no-such-run", "jon_snow", 404),
+        ):
+            response = await http.post(_retry_url(run_id, role_id))
+            assert response.status_code == expected, (role_id, response.text)
+    assert len(calls) == sent
+
+
+async def test_retry_audit_never_overlaps_other_work_on_the_run(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def _slow(_: Call) -> httpx.Response:
+        started.set()
+        await release.wait()
+        return _reply(_audit_reply())
+
+    auditor = _Auditor(_http_500)
+    transport, calls = _transport(assets, auditor)
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets, simulate_failure_role="judge_b_mill")
+        await _finish(app, http, run_id)
+        auditor.jon = _slow
+        sent = len(calls)
+        responses = await asyncio.gather(*(http.post(_retry_url(run_id)) for _ in range(3)))
+        assert sorted(r.status_code for r in responses) == [202, 409, 409]
+        await asyncio.wait_for(started.wait(), timeout=5)
+
+        live = (await http.get(f"/api/runs/{run_id}")).json()
+        assert live["status"] == "RUNNING_GATE_B"
+        assert _cards(live)["jon_snow"]["gate_b_result"] is None
+        agent_retry = await http.post(f"/api/runs/{run_id}/retry/judge_b_mill")
+        assert agent_retry.status_code == 409
+        release.set()
+        detail = await _finish(app, http, run_id)
+    assert len(calls) == sent + 1
+    assert detail["status"] == "PARTIAL_FAILURE"
+
+
+@pytest.mark.parametrize("cap", ["run", "daily", "lifetime"])
+async def test_retry_audit_is_refused_before_any_write_once_a_cap_is_spent(
+    memory_db: sessionmaker[Session], assets: AssetBundle, cap: str
+) -> None:
+    transport, calls = _transport(assets, _Auditor(_http_500))
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets)
+        await _finish(app, http, run_id)
+        with session_scope(memory_db) as session:
+            record_ledger_entry(
+                session,
+                run_id=run_id if cap == "run" else None,
+                role_id="other",
+                role_version="v1.0",
+                model_id="m",
+                tokens_in=1,
+                tokens_out=1,
+                cost_usd={"run": 0.15, "daily": 1.0, "lifetime": 4.0}[cap],
+                latency_ms=1,
+                status="SUCCEEDED",
+                created_at=(
+                    datetime.now(timezone.utc) - timedelta(days=3) if cap == "lifetime" else None
+                ),
+            )
+        before, sent = await _finish(app, http, run_id), len(calls)
+        response = await http.post(_retry_url(run_id))
+        assert response.status_code == 402
+        assert response.json()["detail"]["exceeded_caps"] == [cap]
+        assert await _finish(app, http, run_id) == before
+    assert len(calls) == sent
+
+
+async def test_retry_audit_reserves_budget_and_keeps_rows_when_the_run_cap_has_no_room(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    transport, calls = _transport(assets, _Auditor(_http_500))
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets, preset_name="economy")
+        before = await _finish(app, http, run_id)
+        spent = before["budget"]["total_cost_usd"]
+        with session_scope(memory_db) as session:
+            # $0.003 is left on the run cap: not spent, but less than one $0.005 reservation.
+            record_ledger_entry(
+                session,
+                run_id=run_id,
+                role_id="other",
+                role_version="v1.0",
+                model_id="m",
+                tokens_in=1,
+                tokens_out=1,
+                cost_usd=0.147 - spent,
+                latency_ms=1,
+                status="SUCCEEDED",
+            )
+        sent = len(calls)
+        assert (await http.post(_retry_url(run_id))).status_code == 202
+        after = await _finish(app, http, run_id)
+    assert len(calls) == sent
+    assert after["status"] == "COMPLETED"
+    audit = _cards(after)["jon_snow"]["gate_b_result"]
+    assert audit["error_code"] == "BUDGET_EXCEEDED"
+    rows = [
+        (e["status"], e["error_code"])
+        for e in after["budget"]["ledger_entries"]
+        if e["role_id"] == "jon_snow:gate_b"
+    ]
+    assert rows == [("FAILED", "HTTP_500"), ("BUDGET_BLOCKED", "BUDGET_EXCEEDED")]
+
+
+async def test_retry_audit_obeys_the_call_limit_and_the_shared_retry_rate_limit(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    transport, calls = _transport(assets, _Auditor(_http_500))
+    async with _app(assets, memory_db, transport, max_http_calls=14) as (app, http):
+        app.state.retry_rate_limiter = SlidingWindowRateLimiter(max_requests=1)
+        run_id = await _start(http, assets)
+        await _finish(app, http, run_id)
+        assert len(calls) == 14
+        assert (await http.post(_retry_url(run_id))).status_code == 202
+        detail = await _finish(app, http, run_id)
+        limited = await http.post(_retry_url(run_id))
+        # Agent retries draw on the same allowance.
+        agent = await http.post(f"/api/runs/{run_id}/retry/jon_snow")
+    assert len(calls) == 14
+    assert detail["status"] == "COMPLETED"
+    audit = _cards(detail)["jon_snow"]["gate_b_result"]
+    assert audit["error_code"] == "CALL_LIMIT_REACHED"
+    assert (limited.status_code, agent.status_code) == (429, 429)
+    assert int(limited.headers["Retry-After"]) >= 1
+
+
+async def test_shutdown_during_an_audit_retry_leaves_it_interrupted_and_retryable(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    hanging = asyncio.Event()
+
+    async def _hang(_: Call) -> httpx.Response:
+        hanging.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    auditor = _Auditor(_http_500)
+    transport, _ = _transport(assets, auditor)
+    async with _app(assets, memory_db, transport) as (app, http):
+        run_id = await _start(http, assets)
+        await _finish(app, http, run_id)
+        auditor.jon = _hang
+        assert (await http.post(_retry_url(run_id))).status_code == 202
+        await asyncio.wait_for(hanging.wait(), timeout=5)
+        await app.state.orchestrator.shutdown()
+        detail = (await http.get(f"/api/runs/{run_id}")).json()
+        assert detail["status"] == "COMPLETED"
+        audit = _cards(detail)["jon_snow"]["gate_b_result"]
+        assert audit["error_code"] == "INTERRUPTED"
+
+        auditor.jon = lambda _: _reply(_audit_reply())
+        assert (await http.post(_retry_url(run_id))).status_code == 202
+        recovered = await _finish(app, http, run_id)
+    assert _cards(recovered)["jon_snow"]["gate_b_result"]["passed"] is True
+
+
+async def test_past_runs_say_whether_gate_b_was_on_and_carry_no_audit_result(
+    memory_db: sessionmaker[Session], assets: AssetBundle
+) -> None:
+    transport, _ = _transport(assets, lambda _: _reply(_audit_reply("no_hindsight")))
+    async with _app(assets, memory_db, transport) as (app, http):
+        expected = {}
+        for enabled in (True, False):
+            run_id = await _start(http, assets, gate_b_enabled=enabled)
+            await _finish(app, http, run_id)
+            expected[run_id] = enabled
+        runs = (await http.get("/api/runs")).json()
+    assert {run["run_id"]: run["gate_b_enabled"] for run in runs} == expected
+    for run in runs:
+        assert [key for key in run if "gate_b" in key] == ["gate_b_enabled"]
+        assert _synthesis_paths(run) == set()
+
+
+# ---------------------------------------------------------------------------
 # Ledger, analytics and model routing
 # ---------------------------------------------------------------------------
 
@@ -863,7 +1259,7 @@ async def test_diverse_panel_routes_each_role_and_never_lets_a_model_audit_itsel
     assert panel.gate_b_auditor.primary not in agent_models.values()
     for call in calls:
         assert call.body["reasoning"] == {"effort": "low"}
-    assert {(c.body["temperature"], c.body["max_tokens"]) for c in audits} == {(0.0, 4096)}
+    assert {(c.body["temperature"], c.body["max_tokens"]) for c in audits} == {(0.0, 6144)}
 
 
 def test_preset_checks_reject_a_broken_panel_and_misspelled_overrides(assets: AssetBundle) -> None:

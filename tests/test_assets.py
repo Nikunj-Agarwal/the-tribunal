@@ -87,6 +87,13 @@ def test_models_config_presets_and_budget() -> None:
         assert paid_preset.advocate.reasoning_effort is None
         assert paid_preset.judge.reasoning_effort is None
         assert paid_preset.gate_b_auditor.reasoning_effort == "low"
+    for preset in cfg.presets.values():
+        # Reasoning and the JSON audit share max_tokens; 4096 was not enough for both (ADR-010).
+        assert preset.gate_b_auditor.max_tokens == 6144
+        assert preset.gate_b_auditor.timeout_s is not None
+        assert preset.gate_b_auditor.timeout_s >= 60
+        assert preset.gate_b_auditor.reasoning_effort == "low"
+        assert preset.gate_b_auditor.reasoning_max_tokens is None
     assert cfg.budget.max_run_cost_usd == 0.15
     assert cfg.budget.daily_system_cap_usd == 1.00
     assert cfg.budget.lifetime_system_cap_usd == 4.00
