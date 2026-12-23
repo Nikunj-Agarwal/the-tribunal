@@ -12,6 +12,7 @@ Clarity over polish. Every screen must narrow the Gulf of Execution (make valid 
    - *Invalid Charge Sheet:* Inline red field messages explain exactly what is missing; Convene button stays disabled.
    - *Stage 1 Advocate Failure:* Stage 2 remains visibly locked (`BLOCKED: Waiting for all 4 advocates`). Failed advocate tile turns unmistakable red with exact error code, validator diagnostics, and a **Retry Agent** button.
    - *Stage 2 Judge Failure:* Succeeded judges render normally; the failed judge column renders a red `FAILED — NO VERDICT PRODUCED` card with exact error + **Retry Agent** button.
+   - *Gate B Audit Failure:* The brief or ruling stays readable. Its card shows a red `Gate B audit failed` badge with the exact error, says the output is unaudited, and offers **Retry Audit** once the run has finished. A passed or flagged audit is final and never shows the button.
    - *Budget Exceeded:* Top banner declares `BUDGET CAP REACHED — new runs and retries are paused`. A reached cap pauses every preset, including free. It disables Convene and keeps past runs fully readable.
 
 ## 2. Information Hierarchy (First, Next, Last)
@@ -24,9 +25,11 @@ Clarity over polish. Every screen must narrow the Gulf of Execution (make valid 
 - **Next (Supporting Record):** The 4 Advocate Briefs in a balanced 2-column split (Defense: Jon Snow, Tyrion | Prosecution: Daenerys, Grey Worm). Each card shows Position, the 3 Fact-Grounded Arguments, and Closing (with word count e.g. `94 / 120 words`) by default, with one-click expand for Strongest Point Against, Rebuttal, and Doubt.
 - **Last (Accountability & Engineering Provenance):**
   - **Your Final Judgment Panel:** Reminds the user that the Tribunal never decides for them; lets them select their own verdict and write a brief note saved to the run record.
-  - **Budget & Latency View (Artifact 2, opened with a toggle):** Shows run cost against the run cap, token totals, and the ledger row count; a per-agent table (Role, Stage, Actual Model Served, Tokens In, Tokens Out, Cost, Latency, Attempts, Outcome); latency `min`/`median`/`p95`/`max` with one bar per call; and the raw ledger, including `role_version`. `run_id` and the start time are in the run header.
+  - **Budget & Latency View (Artifact 2, opened with a toggle):** Shows run cost against the run cap, token totals, and the ledger row count; a per-agent table (Role, Stage, Actual Model Served, Tokens In, Tokens Out, Cost, Latency, Attempts, Outcome); latency `min`/`median`/`p95`/`max` with one bar per call; and the raw ledger, including `role_version`. `run_id`, the start time, and the Gate B status are in the run header.
   - **Isolation Proof on each card:** An expandable section shows the exact top-level input keys sent to that agent. Gate A and Gate B results are on the same card.
 - **Gate B on each card:** Every card names one audit state: passed (green), flagged (amber, "Warning only"), audit failed (red, with error code and message), running, waiting for the judges, off for this run, skipped (no Gate A pass), or not recorded. The six checks sit in an expandable section.
+- **Gate B status in the run header:** One pill beside the run status shows `Gate B: OFF`, `waiting`, `auditing X/Y`, `not run`, or, once the audits finish, separate counts such as `5/7 clean · 1 flagged · 1 unaudited`. It is green when all are clean, amber with a flag, and red when any output is unaudited. It counts audits only, and never shows a score or anything about a verdict.
+- **Gate B in Past Runs:** Runs that had Gate B on carry a neutral `Gate B` badge, with no audit result.
 
 ## 3. Interaction Model
 Only the controls required by the task:
@@ -34,6 +37,7 @@ Only the controls required by the task:
 - Select Model Preset & Gate B toggle (+ optional `Failure-mode test` dropdown for any of the 7 roles)
 - Convene Tribunal
 - Retry Individual Failed Agent
+- Retry an Individual Gate B Audit that failed to run (never one that passed or flagged)
 - Expand/Collapse Advocate Briefs & Inspect Agent Audit/Isolation Proof
 - Record Human Final Judgment
 - Switch between Past Runs in the Archive & Export Run JSON

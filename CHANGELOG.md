@@ -4,6 +4,11 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 11 follow-up — 2026-12-23 — Sync `DESIGN_SPEC.md`
+#### Changed
+- `DESIGN_SPEC.md` now describes **Retry Audit**, the Gate B status in the run header, and the Past Runs badge, with the owner's approval. This closes the second known limit of Turn 11. No code changed.
+- Backfilled the Turn 11 SHAs `1329a21` / `035bccb`.
+
 ### Turn 11 — 2026-12-23 16:20 IST — Gate B Token Budget, Status Pill, and Restricted Audit Retry
 #### Fixed
 - Gate B audits on reasoning models could spend their whole output budget on hidden reasoning and return empty or cut-off JSON. Every preset now gives `gate_b_auditor` `max_tokens: 6144` and `timeout_s: 60` (`ADR-010`).
