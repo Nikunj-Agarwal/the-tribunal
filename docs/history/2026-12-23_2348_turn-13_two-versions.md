@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-23 23:48 IST
 - **Branch:** `turn-13-two-versions-v1-v2` (from `main` at `23eb8e5`)
-- **Commit SHA:** `2ea4ae4`
+- **Commit SHA:** `2ea4ae4` (merge `6c84cfc`), tag `v1.1.0`
 
 ## 1. Functional completeness
 - **Version 1 (`economy`):** `deepseek/deepseek-v4.1-flash-1214` plays all 7 participants, and it is also their fallback.
@@ -37,3 +37,18 @@
 - **Updated:** `config/models.json`, `src/scripts/validate_assets.py`, `src/static/app.js`, `src/static/index.html`, `src/api/app.py`, `pyproject.toml`, four test files, `SPEC.md` and `DESIGN_SPEC.md` (owner approved), `AGENTS.md`, `README.md`, `CHANGELOG.md`, `docs/BENCHMARK.md`, `docs/COORDINATION_DESIGN.md`, `docs/DECISIONS.md` (`ADR-011`), `docs/LESSONS_LEARNED.md` (32 to 35), `docs/ROADMAP.md`, `docs/AUDIT_TRAIL.md`, and eight reports in `docs/benchmarks/`.
 - **`AGENTS.md` / `CLAUDE.md`:** `AGENTS.md` (44 lines) gains the two-versions rule and the missing `node --check` gate. `CLAUDE.md` still only imports it, so nothing is duplicated.
 - **Lineup probe:** run with a throwaway script that called the app's own client. Its results are in `docs/benchmarks/2026-12-23_2335_lineup-probe.json`; the script is not in the repository.
+
+## Addendum — Live Version 2 on Railway (2026-12-24 00:41 IST, branch `docs/turn-13-live-check`)
+
+| Run ID | Purpose | Result | Ledger rows | Cost |
+| --- | --- | --- | --- | --- |
+| `733a623b-92f7-41c6-a97d-abd6a6685f6b` | Clean Version 2 run, Gate B on | `COMPLETED`, 7 of 7 on the first try, 7 LLMs. Audits: 2 clean, 5 flagged | 15 | $0.0428 |
+| `59fdbd00-6a8b-488e-b8be-b441984950be` | First live attempt, recovered | `FAILED_STAGE_1`, then `PARTIAL_FAILURE`, then `COMPLETED`. Audits: 1 clean, 6 flagged | 31 | $0.0478 |
+| `21b5125b-cf80-4057-a09b-ae525c8cbd5f` | Second live attempt, recovered | `FAILED_STAGE_1`, then `COMPLETED`. Audits: 1 clean, 6 flagged | 15 | $0.0430 |
+
+- **Rulings in all three runs:** Judge A `NOT JUSTIFIED`, Judge B `JUSTIFIED`, Judge C `NOT JUSTIFIED`.
+- **Why the first two stopped:** the live OpenRouter key was almost out of credit. OpenRouter refused 13 calls with HTTP 402 (12 on the first run, 1 on the second), at no cost. No model failed.
+- **Mistake made here:** the second run was started before one call had proved that the new key was active. It was not: the key had been set on a second Railway project that runs the same code with another database. Lesson 36 comes from this.
+- **Clean run:** its only error row is one empty reply from the Gate B auditor at 6,144 tokens, which recovered automatically.
+- **Not used as evidence:** run `4c6bdb63-d79a-467a-9df6-e66532572439` completed on that second project. It is not on the submitted site.
+- **Spend:** $0.1336 on the live site for these three runs. Turn 13 local spend is $0.3140, including one $0.0112 call that checked the local key.

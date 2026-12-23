@@ -106,3 +106,6 @@ Generalizable rules distilled from Turns 1–13 of **The Tribunal**. Read this d
 
 35. **Choose models with the real prompt and the real validator.**
     Uptime and supported parameters did not show that one model took 46 s or that another kept missing a word limit. A few cents of single, unretried calls did.
+
+36. **After changing a key, prove it on the exact deployment with one cheap call.**
+    A saved setting may not be deployed, or may sit on another project that serves the same code. Compare the run list and the spend total to identify the site, and start a full run only after a single call has passed. A key's spending limit is not its account balance.

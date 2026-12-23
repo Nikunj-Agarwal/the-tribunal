@@ -129,7 +129,11 @@
     - [ ] A `frontier_judges` run with all three rulings. *Judge A timed out on both models.*
     - [x] Raise the advocate token limit on DeepSeek. *Done in Turn 13 for `economy`; `frontier_judges` keeps 4,096.* *Four advocate replies in Turn 12 ran out at 4,096 tokens; all recovered on retry.*
 
-- [x] **Turn 13 — Two Versions: One LLM vs. Seven LLMs** *(Commit `2ea4ae4`)*
+- [x] **Turn 13 — Two Versions: One LLM vs. Seven LLMs** *(Commit `2ea4ae4`, merge `6c84cfc`, tag `v1.1.0`)*
   - Version 1 is `economy` and Version 2 is `diverse_panel`, labelled in the picker, the run header, and Past Runs. Only the models differ, and `validate_assets` enforces it.
   - New Version 2 lineup with 14 non-colliding models (`ADR-011`). Both measured runs completed with 7 of 7 participants passing on the first try. `299 passed`, zero warnings.
   - `docs/BENCHMARK.md`: Version 1 vs. Version 2 comparison and order bias on both.
+  - **Live site checks (24 Dec):**
+    - [x] A clean Version 2 run with Gate B on. Run `733a623b-92f7-41c6-a97d-abd6a6685f6b`: `COMPLETED`, 7 of 7 participants on 7 different LLMs, no HTTP 402, $0.0428. Audits: 2 clean, 5 flagged, 0 failed.
+    - [x] Recovery of the first live run `59fdbd00-6a8b-488e-b8be-b441984950be`. Low credit had refused Daenerys and Judges A and B. Now `COMPLETED`, $0.0478.
+    - [x] Recovery of the second live run `21b5125b-cf80-4057-a09b-ae525c8cbd5f`. Low credit had refused Daenerys. Now `COMPLETED`, $0.0430.
