@@ -4,6 +4,42 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+### Turn 10 — 2026-12-23 15:45 IST — Revert the NVIDIA Presets and Close Out
+#### Removed
+- Everything Turn 9 added to the code: the three `nemotron_*` presets, the NVIDIA client path, `ALLOW_PAID_PRESETS`, and 39 tests (revert `fcae1e4`). OpenRouter is the only model provider again (`ADR-009`).
+
+#### Changed
+- The Turn 9 history file, change log entry, and lesson 25 are kept, with the turn marked as reverted. Lesson 26 is new.
+- `README.md` and `docs/ROADMAP.md` record the first complete live run. They still said none existed.
+- `SPEC.md` no longer says per-model fallback prices are planned for Turn 7. They are not implemented.
+- Backfilled the Turn 8 follow-up SHAs `d2aea2c` / `9d04239` and the Turn 9 SHAs `136aa8b` / `eeb4289`.
+
+#### Fixed
+- The `README.md` tip for skipping a dead pip mirror did not work. pip needs lowercase `nul` on Windows, and `/dev/null` elsewhere.
+
+#### Known limits
+- Paid presets, order bias, and Gate B on live models are still not measured.
+
+### Turn 09 — 2026-12-23 00:25 IST — Nemotron Presets on NVIDIA NIM and a Paid-Preset Gate (reverted in Turn 10)
+#### Added
+- Presets `nemotron_bolt`, `nemotron_lightning`, and `nemotron_super`: $0, NVIDIA NIM only, one Nemotron 3.5 model each (`ADR-009`).
+- NVIDIA dispatch in `src/core/openrouter.py`, with `NVIDIA_API_KEY` and `NVIDIA_BASE_URL`. A missing key fails with `MISSING_NVIDIA_API_KEY`.
+- Optional model fields: `provider`, `fallback_provider`, `reasoning_budget`, `chat_template_kwargs`, `fallback_reasoning_effort`, and `fallback_reasoning_budget`.
+- `ALLOW_PAID_PRESETS` (default `true`). `GET /api/models` reports `available` and `unavailable_reason` for each preset.
+- `nvapi-` keys are redacted from logs and errors, and `pre_commit_check` blocks them.
+- 39 tests in `tests/test_nvidia_and_presets.py`, and lesson 25.
+
+#### Changed
+- `POST /api/runs` and the retry endpoint return HTTP 400 for an unavailable preset. Without `OPENROUTER_API_KEY`, a `free` run is refused instead of created and failed.
+- The preset selector disables unavailable presets and shows why. Gate B starts off on all four free presets.
+- `smoke_openrouter` and `run_benchmarks` ask for the key that the chosen preset needs.
+- Two assertions that named the old preset list and the old Gate B rule now expect the new ones. None was removed.
+- Backfilled the Turn 8 follow-up SHAs `d2aea2c` / `9d04239`.
+
+#### Known limits
+- No live NVIDIA call has been made. Request shapes come from NVIDIA's public API reference and are tested against mocks.
+- The hosted reference for Nemotron Lightning does not list `response_format`. If NVIDIA rejects it, `nemotron_lightning` and the fallback of the other two presets fail with `HTTP_400`.
+
 ### Turn 08 follow-up — 2026-12-22 22:03 IST — Retry Empty Replies Once
 #### Changed
 - An empty HTTP 200 reply (`EMPTY_RESPONSE_CONTENT`) from the primary model is retried once on the primary, with its own `RETRIED` ledger row. A second empty reply fails loudly, and the fallback is not used.

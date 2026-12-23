@@ -88,11 +88,26 @@
     - [ ] Use per-model fallback prices when a paid model omits `usage.cost`.
     - [x] Verify the Protocol and Budget JSON downloads as real files in a browser.
   - [x] Deployed to Railway with Neon PostgreSQL.
-  - **Still open on the live site:** a complete run through all 3 judges, a custom charge sheet, a simulated Judge B failure, and reload persistence of a Human Judgment.
+  - **Live site checks:**
+    - [x] A complete run through all 3 judges. Run `071ca803-6e8f-413d-8182-1203b147c360` finished on 22 Dec at 22:11 IST: `free` preset, Gate B off, 7 of 7 agents passed, 48 ledger rows, $0.
+    - [x] Persistence of a Human Judgment. The one saved on that run at 22:12 IST was still returned by the live API on 23 Dec, after the Turn 9 deploy.
+    - [ ] A custom charge sheet.
+    - [ ] A simulated Judge B failure.
 
 - [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Commit `0008f9e`, merge `96d7e5a`)*
   - `free` preset: `openrouter/free` first, `z-ai/glm-5.3:free` as the fallback, with per-preset timeouts of 75s / 75s / 60s (`ADR-006` addendum). The first live run had 27 of 27 GLM calls refused.
   - `README.md`: live URL, live stack, and a quick verification guide. `257 passed`, zero warnings.
   - Backfilled Turn 7b SHAs `affbf67` / `f2a6485`.
   - **Follow-up** *(Branch `fix/empty-reply-retry`)*: an empty HTTP 200 reply is retried once on the primary model; `261 passed`.
-  - **Not done:** a live run with the new settings, a fresh-clone setup check, and a final Git tag.
+  - **Close-out checks:**
+    - [x] A live run with the new settings (see the live site checks under Turn 7).
+    - [x] Fresh-clone setup check, run on 23 Dec at `fcae1e4` in a new folder with a new Python 3.12.9 environment: `pip install -e ".[dev]"` succeeded, all 261 tests passed with zero warnings, and `validate_assets` passed 9 of 9. The clone was then deleted.
+    - [ ] A final Git tag.
+
+- [x] **Turn 9 — Nemotron Presets on NVIDIA NIM & Paid-Preset Gate** *(Commit `136aa8b`, merge `eeb4289`; **reverted in Turn 10**)*
+  - Three $0 NVIDIA NIM presets and an `ALLOW_PAID_PRESETS` switch. Neither is in the current code, and the open tasks for them are dropped (`ADR-009`).
+
+- [x] **Turn 10 — Revert Turn 9 & Submission Close-Out** *(Branch `turn-10-revert-nvidia-closeout`, revert `fcae1e4`)*
+  - Code is back to the Turn 8 state (`9d04239`), with OpenRouter as the only provider. `261 passed`, zero warnings.
+  - Synced the docs with the live run, and backfilled the Turn 8 follow-up and Turn 9 SHAs.
+  - Ran the fresh-clone setup check left open in Turn 8.

@@ -95,7 +95,7 @@ A valid Charge Sheet JSON object must contain:
 ## 6. Financial Management & Abuse Protection
 - Gate B calls are logged under `role_id = "<role_id>:gate_b"`, so agent totals exclude audit cost and run totals include it.
 - Every OpenRouter call logs exact `usage.cost` (from OpenRouter Usage Accounting) into `ledger_entries`.
-- When a paid model omits `usage.cost`, the ledger records a token-based estimate at flat rates ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. Some configured models charge more than these rates, so the estimate can be too low; per-model rates are planned for Turn 7. `:free` models and `openrouter/free` record `0.0`.
+- When a paid model omits `usage.cost`, the ledger records a token-based estimate at flat rates ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. Some configured models charge more than these rates, so the estimate can be too low; per-model rates are not implemented. `:free` models and `openrouter/free` record `0.0`.
 - Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"`, `"frontier_judges"`, and `"diverse_panel"` (7 vendors, ADR-008) are paid.
 - Each paid call reserves $0.02 (`paid_call_reservation_usd`) against every cap until its ledger row commits (Gate B audits reserve $0.005, `gate_b_call_reservation_usd`), so parallel agents cannot all pass the same check. A call that costs more than its reservation can still overshoot a cap by the difference.
 - Hard ceilings in `config/models.json`:

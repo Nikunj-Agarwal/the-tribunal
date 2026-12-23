@@ -65,7 +65,7 @@ One call each with the real `jon_snow` prompt, `max_tokens=4096`, low reasoning 
 
 One call per model shows what can happen, not how often.
 
-## 4. Paid presets: not measured (no paid credits)
+## 4. Paid presets: not measured
 
 | Preset | Order bias | Preset comparison |
 | --- | --- | --- |

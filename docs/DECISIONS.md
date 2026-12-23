@@ -93,3 +93,13 @@
 - **Why:** On `free` and `economy` all judges share one model, so their agreement may come from the model. Seven vendors remove that explanation.
 - **Parameter check:** Before setting `reasoning_effort: "low"`, OpenRouter's public catalog was read for each model that uses it. All 16 panel models declare `reasoning` and `response_format`, and none that lists its effort levels excludes `low`. Jon Snow's planned fallback, `mistralai/mistral-large-4-0`, accepts only `high` or `none`, so it was replaced with `mistralai/mistral-5-nano`.
 - **Trade-off:** Gate B doubles the minimum calls of a run from 7 to 14, which matters on a 50-request daily quota. Judge audits do not include the briefs, so they cannot catch a misquoted advocate. On `free` and `economy` the auditor is the same model as every agent, and on `frontier_judges` it is the same model as the advocates. The panel has not been run live.
+
+## ADR-009 (Reverted): Nemotron Presets on NVIDIA NIM
+- **Date:** 2026-12-23
+- **Status:** Reverted the same day, before submission. Added in `136aa8b` (merge `eeb4289`), removed in `fcae1e4`.
+- **What was tried:** Three $0 presets (`nemotron_bolt`, `nemotron_lightning`, `nemotron_super`) that called NVIDIA NIM directly, plus an `ALLOW_PAID_PRESETS` switch that could disable paid presets.
+- **Decision:** Remove both, and keep OpenRouter as the only model provider.
+- **Why:** `SPEC.md` is written for OpenRouter alone, and its cost accounting relies on OpenRouter's `usage.cost`. A second provider needed its own key, request format, and error codes. The project owner will cover the paid presets and Gate B with paid OpenRouter keys instead.
+- **Evidence:** 300 offline tests passed. The project owner reports testing the presets live with Gate B. No run ID, ledger row, or report from that test is in this repository, so no live result is claimed here. The Turn 9 record was written before any live call.
+- **Trade-off:** Without paid credits, the app depends on OpenRouter's free tier, which is slow and often refuses requests (`ADR-006`). The paid presets and live Gate B audits are still not measured (`docs/BENCHMARK.md`).
+- **To bring it back:** Revert `fcae1e4`. Merging the old branch again would change nothing, because Git already counts it as merged. The full original ADR is in `git show eeb4289:docs/DECISIONS.md`.

@@ -56,7 +56,7 @@ python3.12 -m venv .venv
 cp .env.example .env
 ```
 
-> **Note:** `--retries 1 --timeout 3` prevents stalls if a local pip `extra-index-url` mirror is unreachable (if needed, prefix with `PIP_CONFIG_FILE=NUL` on Unix or `$env:PIP_CONFIG_FILE="NUL"` in PowerShell).
+> **Note:** `--retries 1 --timeout 3` prevents stalls if a local pip `extra-index-url` mirror is unreachable (if needed, first run `export PIP_CONFIG_FILE=/dev/null` on macOS / Linux or `$env:PIP_CONFIG_FILE="nul"` in PowerShell; `nul` must be lowercase).
 
 Edit `.env` only when running live calls:
 - `OPENROUTER_API_KEY=` — required solely for live OpenRouter calls (never committed; `.env` is gitignored).
@@ -96,8 +96,8 @@ All automated checks run offline with zero live API calls.
 
 ## Current Build Status
 
-- **Turns 1–8 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment.
-- **Live evidence so far:** the first live run stopped at Stage 1. Three Advocates passed and one failed after several retries. Turn 8 changed the `free` preset in response ([`ADR-006`](docs/DECISIONS.md)). No full live run has been recorded with the new settings yet.
+- **Turns 1–10 are complete.** They cover the specifications and versioned role assets, isolated context builders, Gate A validators, the append-only ledger and budget guard (`$0.15/run`, `$1.00/day`, `$4.00` lifetime), the 2-stage orchestrator with FastAPI and SSE, the web UI, the optional Gate B audit, the seven-vendor `diverse_panel` preset, the benchmark harness, security headers, and the Railway deployment. Turn 9 was reverted in Turn 10 ([`ADR-009`](docs/DECISIONS.md)).
+- **Live evidence so far:** one full run on the live app, with the `free` preset and Gate B off. It first stopped at Stage 1, because one Advocate kept failing. After Turn 8 changed the preset ([`ADR-006`](docs/DECISIONS.md)), a retry passed and all three Judges ruled. It took 48 model calls, of which 7 produced the accepted answers, at $0. The run and its Human Judgment are stored in Neon.
 - **Not measured:** order bias, the paid presets, and Gate B on live models ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)). With Gate B on, a run needs at least 14 model calls instead of 7.
 
 ## Project Navigation
@@ -108,8 +108,8 @@ All automated checks run offline with zero live API calls.
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | UI flow, information hierarchy, unmerged 3-column verdict layout, and failure states |
 | [`AGENTS.md`](AGENTS.md) | Repository invariants, working protocol, and mandatory verification gate |
 | [`docs/COORDINATION_DESIGN.md`](docs/COORDINATION_DESIGN.md) | 5-part pre-orchestration multi-agent workflow, isolation boundaries, and failure policy |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-008) |
-| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–8 |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture Decision Records (ADR-001 through ADR-009) |
+| [`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md) | Reusable engineering rules distilled from Turns 1–10 |
 | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Benchmark results, what is not measured, and the commands to measure it |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Turn-by-turn plan synced with Checkpoint and Final deadlines |
 | [`docs/AUDIT_TRAIL.md`](docs/AUDIT_TRAIL.md) | Master turn index linking specs, decisions, verification outputs, history, and commit SHAs |
