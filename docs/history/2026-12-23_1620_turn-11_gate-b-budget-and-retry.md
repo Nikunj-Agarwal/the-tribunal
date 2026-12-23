@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-23 16:20 IST
 - **Branch:** `turn-11-gate-b-budget-and-retry` (from `main` at `e448992`)
-- **Commit SHA:** the merge commit of `turn-11-gate-b-budget-and-retry`
+- **Commit SHA:** `1329a21` (merge `035bccb`)
 
 ## 1. Functional completeness
 - **Budget:** `gate_b_auditor` has `max_tokens: 6144`, `timeout_s: 60`, and `reasoning_effort: "low"` in all four presets. Before, the limit was 4096 in code, and the timeout was 30s on paid presets.
@@ -34,3 +34,4 @@
 - **Updated:** `SPEC.md` (Sections 3, 5, 6, and 7, limited to the three approved additions), `README.md`, `CHANGELOG.md`, `docs/AUDIT_TRAIL.md`, `docs/COORDINATION_DESIGN.md`, `docs/DECISIONS.md` (`ADR-010`), `docs/LESSONS_LEARNED.md` (27 and 28), `docs/ROADMAP.md`. Backfilled the Turn 10 SHAs (`7cb618d`, merge `e448992`).
 - **Checked, no change needed:** `AGENTS.md`, `docs/BENCHMARK.md`, and `.env.example`.
 - **Left unchanged on purpose:** `DESIGN_SPEC.md` does not list the Retry Audit control or the header status. It needs explicit approval, which covered only `SPEC.md`.
+- **Follow-up:** the owner approved the `DESIGN_SPEC.md` change after the merge, and it now describes both. No code changed.

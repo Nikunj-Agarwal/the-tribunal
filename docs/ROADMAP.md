@@ -112,8 +112,8 @@
   - Synced the docs with the live run, and backfilled the Turn 8 follow-up and Turn 9 SHAs.
   - Ran the fresh-clone setup check left open in Turn 8.
 
-- [x] **Turn 11 — Gate B Token Budget, Status Pill & Restricted Audit Retry** *(Branch `turn-11-gate-b-budget-and-retry`)*
+- [x] **Turn 11 — Gate B Token Budget, Status Pill & Restricted Audit Retry** *(Commit `1329a21`, merge `035bccb`)*
   - Gate B gets `max_tokens: 6144` and 60s on every preset, one reasoning control per request, and `finish_reason` in its errors (`ADR-010`).
   - Run-header Gate B status, a Past Runs badge, and **Retry Audit** for audits that failed to execute. `294 passed`, zero warnings.
   - [ ] Confirm the new budget with a live Gate B run on a paid preset.
-  - [ ] Add the Retry Audit control and the header status to `DESIGN_SPEC.md` (needs the owner's approval).
+  - [x] Add the Retry Audit control and the header status to `DESIGN_SPEC.md` (approved by the owner after the merge).
