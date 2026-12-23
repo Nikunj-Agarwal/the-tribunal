@@ -16,10 +16,11 @@ import pytest
 
 from src.api import create_app
 from src.api.routes import JUDGEABLE_RUN_STATUSES, STATIC_DIR
-from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER
+from src.core.assets import ADVOCATE_ORDER, JUDGE_ORDER, load_models_config
 from src.core.gate_b import GATE_B_CHECK_IDS, GATE_B_LEDGER_SUFFIX
 from src.core.orchestrator import ACTIVE_AGENT_STATUSES, TERMINAL_RUN_STATUSES
 from src.core.schemas import JudgeRuling
+from src.scripts.validate_assets import participant_selections
 
 CSP_SAFE_ASSETS = ("index.html", "app.js", "styles.css")
 
@@ -276,3 +277,31 @@ def test_judge_columns_follow_ruling_field_order_with_analysis_before_verdict() 
 def test_judges_grid_has_three_equal_columns() -> None:
     rules = re.findall(r"\.judges-grid \{([^}]*)\}", _read_asset("styles.css"))
     assert any("repeat(3, minmax(0, 1fr))" in rule for rule in rules)
+
+
+def test_two_versions_are_named_in_config_picker_header_and_past_runs(page: _PageParser) -> None:
+    presets = load_models_config().data.presets
+    assert presets["economy"].label == "Version 1 — Same LLM for all 7 participants"
+    assert presets["diverse_panel"].label == "Version 2 — 7 Different LLMs, 1 per participant"
+
+    declared = re.search(r"^const PRESET_VERSIONS = \{.*?^\};", _read_asset("app.js"), re.M | re.S)
+    assert declared is not None
+    rows = re.findall(r'(\w+): \{ name: "(Version \d)", llms: (\d) \}', declared.group(0))
+    assert {name: (version, int(llms)) for name, version, llms in rows} == {
+        name: (
+            presets[name].label.split(" — ")[0],
+            len({s.primary for s in participant_selections(presets[name]).values()}),
+        )
+        for name in ("economy", "diverse_panel")
+    }
+    # openrouter/free picks a model per call, so the free preset must not claim a single LLM.
+    assert "neither version" in presets["free"].description
+    assert "neither version" in presets["frontier_judges"].description
+
+    ids = {attrs.get("id") for _, attrs in page.tags}
+    assert "preset-version" in ids
+    assert "versionCue(detail.preset_name, detail)" in _js_function("renderRunHeader")
+    assert "versionCue(run.preset_name)" in _js_function("openArchive")
+    assert "versionCue(name)" in _js_function("renderPresetDescription")
+    # The cue counts models. It must never say anything about a verdict.
+    assert not re.search(r"verdict|ruling|score|%|percent", _js_function("versionCue"), re.I)

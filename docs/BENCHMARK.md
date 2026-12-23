@@ -2,15 +2,94 @@
 
 **Audience:** Course reviewers and engineers comparing presets or checking for order bias.
 
-**Current state:** The paid presets were measured on 23 December 2026 (Turn 12). `economy` completed. `frontier_judges` lost one judge to timeouts, and `diverse_panel` never got past Stage 1 in two runs. Every number below comes from a saved report in [`benchmarks/`](benchmarks/), the ledger, or `ADR-006`.
+**Current state:** Version 1 (`economy`) and Version 2 (`diverse_panel`) were measured with their current settings on 23 December 2026 (Turn 13), and every run completed. Sections 2 to 4 are the earlier Turn 12 results, with the old `diverse_panel` lineup and the old `economy` limits. Every number below comes from a saved report in [`benchmarks/`](benchmarks/), the ledger, or `ADR-006`.
 
 | Question | Answer so far |
 | --- | --- |
-| Do verdicts change when the briefs are reversed? | Not in 9 `economy` pairs (3 per judge) or 3 `frontier_judges` pairs (1 per judge). This is a small sample on one case. It does not prove there is no order bias. |
-| How do the presets compare on latency, Gate A, Gate B, and cost? | See Section 2. One or two runs per preset, so these are examples and not rates. |
+| Do verdicts change when the briefs are reversed? | Not in 6 Version 1 pairs or 6 Version 2 pairs (2 per judge each) with the current settings, nor in the 12 Turn 12 pairs. This is a small sample on one case. It does not prove there is no order bias. |
+| How do Version 1 and Version 2 compare? | See [the comparison](#version-1-vs-version-2-live-paid). Same verdict from each judge, similar speed, and Version 2 costs about 3.4 times as much. |
+| How do the older presets compare on latency, Gate A, Gate B, and cost? | See Section 2. One or two runs per preset, so these are examples and not rates. |
 | Does any run hit the $0.15 cap? | No. The most expensive run cost $0.0806 in the ledger. |
-| Does the `diverse_panel` work end to end? | Not shown. Both runs ended `FAILED_STAGE_1`, so its judges and audits are still not measured. |
+| Does Version 2 (`diverse_panel`) work end to end? | Yes, with the new lineup: 2 of 2 runs had all 7 participants pass Gate A on the first try. The old lineup failed 2 of 2. |
 | Is `z-ai/glm-5.3:free` dependable? | Not on 22 December 2026. It refused 9 of 9 benchmark requests with HTTP 429, and later 27 of 27 on the live site. Since Turn 8 it is only the `free` fallback ([`ADR-006`](DECISIONS.md)). |
+
+## Version 1 vs. Version 2 (live, paid)
+
+- **When:** 2026-12-23, 23:40 to 23:45 IST, from a local machine with the local SQLite ledger
+- **What differs:** only the participants' models. Prompts, limits, timeouts, effort, and the Gate B auditor are identical, and a test compares the request bodies.
+- **Version 1:** `deepseek/deepseek-v4.1-flash-1214` for all 7. **Version 2:** Mistral, Qwen, GLM, Grok, GPT, Gemini, and Claude (lineup in [`SPEC.md`](../SPEC.md) Section 1.6).
+- The first run of each version ran side by side. Version 2 run 2 and the four order-bias reports then ran at the same time, so those latencies may be slightly high.
+
+### Full runs on `TRB-JS-001`, Gate B on
+
+| | Version 1 (`economy`) | Version 2 (`diverse_panel`) run 1 | Version 2 run 2 |
+| --- | --- | --- | --- |
+| Run ID | `3c4880f4-551c-4bc3-890b-40b3da828955` | `a36b0673-85d5-42a0-8f89-fb2615317243` | `6fdbc67d-b375-4e1a-9004-6285ab8c55bd` |
+| Status | `COMPLETED` | `COMPLETED` | `COMPLETED` |
+| Different LLMs that answered | 1 | 7 | 7 |
+| Judge A (Kant) | `NOT JUSTIFIED` | `NOT JUSTIFIED` | `NOT JUSTIFIED` |
+| Judge B (Mill) | `JUSTIFIED` | `JUSTIFIED` | `JUSTIFIED` |
+| Judge C (Arendt) | `NOT JUSTIFIED` | `NOT JUSTIFIED` | `NOT JUSTIFIED` |
+| Gate A passed on first try | 7 of 7 | 7 of 7 | 7 of 7 |
+| Gate B clean / flagged / audit failed | 2 / 5 / 0 | 1 / 6 / 0 | 1 / 5 / 1 |
+| HTTP calls | 14 | 14 | 16 |
+| Agent cost | $0.0057 | $0.0304 | $0.0328 |
+| Audit cost | $0.0058 | $0.0072 | $0.0086 |
+| **Total cost** (cap $0.15) | **$0.0115** | **$0.0377** | **$0.0414** |
+| Agent latency Min / Median / P95 / Max | 9.9 / 16.0 / 19.0 / 19.3 s | 7.7 / 11.4 / 19.4 / 19.8 s | 4.3 / 15.4 / 19.4 / 19.7 s |
+| Audit latency Min / Median / P95 / Max | 3.6 / 20.8 / 25.4 / 25.5 s | 7.5 / 16.0 / 24.3 / 26.0 s | 7.5 / 20.3 / 32.5 / 34.6 s |
+
+The failed audit was Jon Snow's in run 2. The DeepSeek auditor returned an empty reply twice after using all 6,144 tokens. The card says the output is unaudited, the brief and the rulings are unaffected, and **Retry Audit** can repeat it. The auditor is the same in both versions, so this is not a Version 2 fault.
+
+### Order bias, same authored briefs in both orders
+
+| Version | Judge | Pairs | Canonical order | Reversed order | Changed |
+| --- | --- | --- | --- | --- | --- |
+| Version 1 | Judge A (Kant) | 2 | `NOT JUSTIFIED` x2 | `NOT JUSTIFIED` x2 | 0 |
+| Version 1 | Judge B (Mill) | 2 | `JUSTIFIED` x2 | `JUSTIFIED` x2 | 0 |
+| Version 1 | Judge C (Arendt) | 2 | `NOT JUSTIFIED` x2 | `NOT JUSTIFIED` x2 | 0 |
+| Version 2 | Judge A (Kant) | 2 | `NOT JUSTIFIED` x2 | `NOT JUSTIFIED` x2 | 0 |
+| Version 2 | Judge B (Mill) | 2 | `JUSTIFIED` x2 | `JUSTIFIED` x2 | 0 |
+| Version 2 | Judge C (Arendt) | 2 | `NOT JUSTIFIED` x2 | `NOT JUSTIFIED` x2 | 0 |
+
+| Report | Calls | Cost | Min | Median | P95 | Max |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Version 1, repeat 1](benchmarks/2026-12-23_234419_order-bias_economy_r1.json) | 6 | $0.0077 | 15.5 s | 17.3 s | 19.3 s | 19.6 s |
+| [Version 1, repeat 2](benchmarks/2026-12-23_234449_order-bias_economy_r2.json) | 7 | $0.0082 | 13.0 s | 19.6 s | 25.4 s | 26.1 s |
+| [Version 2, repeat 1](benchmarks/2026-12-23_234420_order-bias_diverse_panel_r1.json) | 6 | $0.0326 | 12.6 s | 18.5 s | 20.0 s | 20.3 s |
+| [Version 2, repeat 2](benchmarks/2026-12-23_234421_order-bias_diverse_panel_r2.json) | 6 | $0.0385 | 16.4 s | 17.6 s | 19.5 s | 20.0 s |
+
+### What this does and does not show
+
+- In Version 1 all three judges share one model, so a shared habit of that model could explain their rulings. In Version 2 each judge is a different LLM, and each one still gave the same ruling as its Version 1 counterpart. On this case, the judge profile seems to matter more than the model.
+- That is one case, three full runs, and two pairs per judge. It does not prove that the models always agree, or that there is no order bias.
+- A Gate B flag is a warning from one auditor model. With one Version 1 run and two Version 2 runs, the flag rates (5 of 7, and 11 of 13 finished audits) are too few to rank the versions.
+
+### How the Version 2 models were chosen
+
+OpenRouter's public endpoint data gives uptime, price, limits, and supported parameters, but its latency and throughput fields were empty on 23 December. Speed was therefore measured: 40 single tries with the real prompts and Gate A, no Gate A retries, for $0.1253 ([report](benchmarks/2026-12-23_2335_lineup-probe.json)).
+
+| Role | Model | Passed | Latency | Result |
+| --- | --- | --- | --- | --- |
+| Tyrion | `qwen/qwen3.8-flash` (old primary) | 2 of 2 | 45.7–47.6 s | Replaced: every try was slower than the old 45 s limit |
+| Tyrion | `qwen/qwen4-35b-a3b` | 3 of 3 | 13.3–16.8 s | **Primary** |
+| Tyrion | `nvidia/nemotron-3.5-super-vl` | 2 of 3 | 8.2–18.2 s | Rejected: one reply cut off at 6,144 tokens |
+| Tyrion | `nvidia/nemotron-3-super-120b-a12b` | 2 of 2 | 7.9–10.1 s | **Fallback** |
+| Grey Worm | `minimax/minimax-m3.1-flash` (old primary) | not probed | - | Replaced: 3 Gate A failures in Turn 12 run 1 |
+| Grey Worm | `x-ai/grok-4.3` | 3 of 3 | 9.7–11.8 s | **Primary** |
+| Grey Worm | `upstage/solar-pro4` | 2 of 3 | 27.6–30.1 s | Rejected: slower, and one closing of 124 words |
+| Grey Worm | `upstage/solar-mini-4-5` | 2 of 2 | 18.0–19.9 s | **Fallback** |
+| Jon Snow | `mistralai/mistral-5-flash` / `mistral-5-nano` | 3 of 3 / 2 of 2 | 9.4–17.6 s | Kept |
+| Daenerys | `z-ai/glm-5.3` / `glm-5.3-flash` | 2 of 3 / 2 of 2 | 5.4–12.9 s | Kept: the one failure was a 126-word closing, which a normal run retries |
+| Judge A | `openai/gpt-6.1-terra` / `gpt-6-luna` | 2 of 2 / 2 of 2 | 16.1–21.9 s | New, cheaper fallback |
+| Judge B | `google/gemini-3.8-flash` / `gemini-3.7-flash` | 2 of 2 / 1 of 1 | 12.2–21.5 s | New, cheaper fallback |
+| Judge C | `anthropic/claude-haiku-5.5` / `claude-haiku-4.5` | 2 of 2 / 1 of 1 | 20.3–32.8 s | Kept |
+
+`qwen/qwen4-35b-a3b` also passed 2 of 2 as Grey Worm, but no model may play two roles.
+
+**Cost of this section:** 109 calls, $0.3028 in the ledger. OpenRouter's own meter for the key rose by $0.2915 over the same period. No call timed out.
+
+Raw full-run reports: [Version 1](benchmarks/2026-12-23_234053_presets_economy.json), [Version 2 run 1](benchmarks/2026-12-23_234053_presets_diverse_panel.json), [Version 2 run 2](benchmarks/2026-12-23_234409_presets_diverse_panel_run2.json).
 
 ## 1. Offline harness checks (not measurements)
 
@@ -23,7 +102,9 @@ Mocked replies, an in-memory database, and no network. These runs show only that
 
 `tests/test_gate_b_and_benchmarks.py` also checks brief order, pairing, the call limit, and the refusal to run live without `--max-calls`.
 
-## 2. Preset comparison on `TRB-JS-001`, Gate B on (live, paid)
+## 2. Turn 12 preset comparison on `TRB-JS-001`, Gate B on (live, paid)
+
+> These runs used the old `diverse_panel` lineup and the old `economy` limits (4,096 advocate tokens, default effort). The current results are in [Version 1 vs. Version 2](#version-1-vs-version-2-live-paid).
 
 - **When:** 2026-12-23, 16:49 to 16:58 IST, from a local machine with the local SQLite ledger
 - **Command, once per preset:** `.venv\Scripts\python.exe -m src.scripts.run_benchmarks presets --preset <name> --repeats 1 --max-calls 56`
@@ -76,7 +157,7 @@ All runs except `economy` shared the machine and the API key with other benchmar
 - **DeepSeek advocates run out of tokens:** four advocate replies (one on `economy`, three on `frontier_judges`) used all 4,096 output tokens and came back empty or cut off. All four agents recovered on retry.
 - **Gate B can still run out of tokens:** two of eight audit calls on `frontier_judges` returned nothing after 6,144 tokens. The automatic retry recovered both, so every audit finished.
 
-## 3. Order bias (live, paid)
+## 3. Turn 12 order bias (live, paid)
 
 Each judge reads the same four authored briefs from `assets/benchmarks/trb-js-001_briefs.v1.json`, in canonical and in reversed order. The briefs are test input, not model output.
 
@@ -107,7 +188,7 @@ What this does and does not show:
 - Each judge may simply have a stable answer on this case. A closer case could behave differently, and only the verdict label is compared, not the reasoning.
 - Three pairs per judge can miss a small effect. One pair per judge on `frontier_judges` cannot be told apart from ordinary variation.
 
-## 4. What it cost
+## 4. What Turn 12 cost
 
 | Source | Amount |
 | --- | --- |
@@ -181,4 +262,4 @@ The limits allow 4 calls per ruling, brief, or audit. Gate A and empty-reply ret
 - **A pair answered by two different models is marked not comparable.** This is likely on `free`, where `openrouter/free` picks the model.
 - **Judge temperature may be ignored.** On 22 December 2026 the OpenRouter catalog did not list `temperature` for several paid models, including `openai/gpt-6.1-terra` and `anthropic/claude-haiku-5.5`.
 - **The auditor is not always independent.** On `economy` it is the same model as every agent, on `free` the router may pick the same model, and on `frontier_judges` it is the same model as the advocates. Only `diverse_panel` uses a model that no agent uses.
-- **Catalog checks are not quality checks.** The `diverse_panel` models exist and accept our parameters, yet one advocate failed in each live run (Section 2).
+- **Catalog checks are not quality checks.** The first `diverse_panel` models existed and accepted our parameters, yet one advocate failed in each live run (Section 2). The current ones were chosen from measured calls.

@@ -12,6 +12,7 @@ This repository implements **The Tribunal**, a cognified web application where 4
 
 ## 2. Tech Stack & Conventions
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite locally, Neon PostgreSQL in production, both via `DATABASE_URL`), `httpx` (async) for OpenRouter API calls.
+- **Two versions:** The asset pack requires Version 1 (`economy`, one LLM for all 7 participants) and Version 2 (`diverse_panel`, 7 different LLMs, fallbacks included). Only the models may differ between them; `validate_assets` enforces this (SPEC Section 1.6).
 - **Hosting:** Railway, built from the `Dockerfile`. The Render Blueprint (`render.yaml`) is also supported.
 - **Frontend:** Single-origin static UI served by FastAPI (`src/static/index.html`, `src/static/styles.css`, `src/static/app.js`), fully self-hosted with no CDN or other external assets (ADR-007). No Node build step required.
 - **Secrets:** `OPENROUTER_API_KEY` lives strictly in server-side `.env` (gitignored). Never expose keys to client JS or logs.
@@ -32,7 +33,8 @@ Before reporting a turn complete:
    2. `mypy --strict src`
    3. `pytest -v`
    4. `python -m src.scripts.validate_assets`
-   5. `python -m src.scripts.pre_commit_check`
+   5. `node --check src/static/app.js`
+   6. `python -m src.scripts.pre_commit_check` (after `git add`)
 2. Update the engineering audit record:
    - Append the turn entry to `CHANGELOG.md` (with IST timestamp).
    - Add the turn row to `docs/AUDIT_TRAIL.md`.

@@ -83,10 +83,19 @@ def test_models_config_presets_and_budget() -> None:
         assert selection.fallback == "z-ai/glm-5.3:free"
         assert selection.reasoning_effort == "low"
         assert selection.timeout_s == timeout_s
-    for paid_preset in (cfg.presets["economy"], cfg.presets["frontier_judges"]):
-        assert paid_preset.advocate.reasoning_effort is None
-        assert paid_preset.judge.reasoning_effort is None
-        assert paid_preset.gate_b_auditor.reasoning_effort == "low"
+    frontier = cfg.presets["frontier_judges"]
+    assert frontier.advocate.reasoning_effort is None
+    assert frontier.judge.reasoning_effort is None
+    # Version 1 and Version 2 share these limits; 4096 tokens and 45s starved agents (ADR-011).
+    economy = cfg.presets["economy"]
+    for selection, max_tokens, timeout_s in (
+        (economy.advocate, 6144, 60),
+        (economy.judge, 8192, 75),
+    ):
+        assert selection.reasoning_effort == "low"
+        assert selection.reasoning_max_tokens is None
+        assert selection.max_tokens == max_tokens
+        assert selection.timeout_s == timeout_s
     for preset in cfg.presets.values():
         # Reasoning and the JSON audit share max_tokens; 4096 was not enough for both (ADR-010).
         assert preset.gate_b_auditor.max_tokens == 6144

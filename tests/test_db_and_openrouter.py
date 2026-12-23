@@ -1540,7 +1540,7 @@ async def test_reasoning_effort_payload_for_free_preset_and_omitted_when_none(
             _ok_completion(_valid_judge_payload(kant.mandatory_questions), cost=0.0),
             _ok_completion(_valid_advocate_payload(), cost=0.0),
         ]
-        * 3
+        * 4
     )
     client = _make_client(memory_db, assets, transport)
 
@@ -1556,11 +1556,18 @@ async def test_reasoning_effort_payload_for_free_preset_and_omitted_when_none(
         assert req.body["max_tokens"] == max_tokens
         assert req.timeout == {"connect": 75.0, "read": 75.0, "write": 75.0, "pool": 75.0}
 
-    for preset_name in ("economy", "frontier_judges"):
+    # Both versions send the same effort; a preset that sets none sends no reasoning object.
+    expected: dict[str, dict[str, str] | None] = {
+        "economy": {"effort": "low"},
+        "diverse_panel": {"effort": "low"},
+        "frontier_judges": None,
+    }
+    for preset_name, reasoning in expected.items():
         await client.call_judge(case, briefs, kant, preset_name=preset_name, run_id=run_id)
         await client.call_advocate(case, jon, preset_name=preset_name, run_id=run_id)
-    assert len(recorded) == 6
-    assert all("reasoning" not in req.body for req in recorded[2:])
+        assert [req.body.get("reasoning") for req in recorded[-2:]] == [reasoning] * 2
+    assert len(recorded) == 8
+    assert all("reasoning" not in req.body for req in recorded[-2:])
 
 
 async def test_preset_timeout_overrides_the_stage_default_on_every_call_path(
@@ -1579,7 +1586,7 @@ async def test_preset_timeout_overrides_the_stage_default_on_every_call_path(
     await client.audit_advocate(case, jon, brief, preset_name="free")
     await client.audit_advocate(case, jon, brief, preset_name="economy")
     await client.chat_completion(ping, preset_name="free", stage="judge")
-    await client.chat_completion(ping, preset_name="economy", stage="judge")
+    await client.chat_completion(ping, preset_name="frontier_judges", stage="judge")
     # An explicit argument still wins over the preset.
     await client.chat_completion(ping, preset_name="free", stage="judge", timeout_s=5.0)
 
@@ -1997,7 +2004,11 @@ async def test_total_deadline_stops_a_slow_drip_body(
     run_id = _create_run_in_db(memory_db, assets)
     result = await asyncio.wait_for(
         client.call_advocate(
-            assets.canonical_case.data, assets.advocates["jon_snow"].data, run_id=run_id
+            assets.canonical_case.data,
+            assets.advocates["jon_snow"].data,
+            # No timeout_s of its own, so the 0.1s client deadline applies.
+            preset_name="frontier_judges",
+            run_id=run_id,
         ),
         timeout=5.0,
     )

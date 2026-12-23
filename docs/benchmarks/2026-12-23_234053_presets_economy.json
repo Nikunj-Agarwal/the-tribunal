@@ -1,0 +1,295 @@
+{
+  "experiment": "presets",
+  "header": {
+    "is_measurement": true,
+    "generated_at_ist": "2026-12-23T23:41:56+05:30",
+    "max_calls": 56,
+    "http_calls_dispatched": 14,
+    "stopped_early": null
+  },
+  "repeats": 1,
+  "presets": [
+    {
+      "preset": "economy",
+      "run_ids": [
+        "3c4880f4-551c-4bc3-890b-40b3da828955"
+      ],
+      "run_statuses": [
+        "COMPLETED"
+      ],
+      "agents_called": 7,
+      "gate_a_passed_first_attempt": 7,
+      "gate_a_passed_after_retry": 0,
+      "gate_a_failed": 0,
+      "failed_before_gate_a": 0,
+      "gate_b_passed": 2,
+      "gate_b_flagged": 5,
+      "gate_b_failed": 0,
+      "gate_b_flags_by_check": {
+        "fact_citation_fidelity": 2,
+        "guesses_labeled": 4
+      },
+      "agent_latency": {
+        "latencies_ms": [
+          9902,
+          11926,
+          13248,
+          15993,
+          17077,
+          18187,
+          19313
+        ],
+        "min_ms": 9902,
+        "median_ms": 15993.0,
+        "p95_ms": 18975.2,
+        "max_ms": 19313
+      },
+      "audit_latency": {
+        "latencies_ms": [
+          3550,
+          7402,
+          15315,
+          20770,
+          21636,
+          25348,
+          25490
+        ],
+        "min_ms": 3550,
+        "median_ms": 20770.0,
+        "p95_ms": 25447.4,
+        "max_ms": 25490
+      },
+      "agent_cost_usd": 0.005749,
+      "audit_cost_usd": 0.005785,
+      "call_errors": {},
+      "models_served": {
+        "daenerys_targaryen": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "grey_worm": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "tyrion_lannister": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "jon_snow": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_a_kant": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_b_mill": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_c_arendt": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_a_kant:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_c_arendt:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "daenerys_targaryen:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "jon_snow:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "judge_b_mill:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "tyrion_lannister:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "grey_worm:gate_b": [
+          "deepseek/deepseek-v4.1-flash-1214"
+        ]
+      },
+      "calls": [
+        {
+          "ledger_id": 134,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "daenerys_targaryen",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2158,
+          "tokens_out": 1546,
+          "cost_usd": 0.0005717,
+          "latency_ms": 9902,
+          "created_at": "2026-12-23T18:11:04.782972Z"
+        },
+        {
+          "ledger_id": 136,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "grey_worm",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2176,
+          "tokens_out": 2381,
+          "cost_usd": 0.000521328,
+          "latency_ms": 11926,
+          "created_at": "2026-12-23T18:11:07.155150Z"
+        },
+        {
+          "ledger_id": 137,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "tyrion_lannister",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2176,
+          "tokens_out": 2192,
+          "cost_usd": 0.00067776,
+          "latency_ms": 13248,
+          "created_at": "2026-12-23T18:11:07.751327Z"
+        },
+        {
+          "ledger_id": 139,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "jon_snow",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2153,
+          "tokens_out": 2652,
+          "cost_usd": 0.00076566,
+          "latency_ms": 15993,
+          "created_at": "2026-12-23T18:11:09.993826Z"
+        },
+        {
+          "ledger_id": 141,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_a_kant",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 5669,
+          "tokens_out": 4462,
+          "cost_usd": 0.00141102,
+          "latency_ms": 17077,
+          "created_at": "2026-12-23T18:11:27.092029Z"
+        },
+        {
+          "ledger_id": 143,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_b_mill",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 5750,
+          "tokens_out": 3425,
+          "cost_usd": 0.00087305,
+          "latency_ms": 18187,
+          "created_at": "2026-12-23T18:11:28.569189Z"
+        },
+        {
+          "ledger_id": 144,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_c_arendt",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 5727,
+          "tokens_out": 3745,
+          "cost_usd": 0.000928289,
+          "latency_ms": 19313,
+          "created_at": "2026-12-23T18:11:30.042463Z"
+        },
+        {
+          "ledger_id": 146,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_a_kant:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 3402,
+          "tokens_out": 325,
+          "cost_usd": 0.00010054,
+          "latency_ms": 3550,
+          "created_at": "2026-12-23T18:11:34.965553Z"
+        },
+        {
+          "ledger_id": 148,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_c_arendt:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 3722,
+          "tokens_out": 2493,
+          "cost_usd": 0.00082164,
+          "latency_ms": 7402,
+          "created_at": "2026-12-23T18:11:39.607917Z"
+        },
+        {
+          "ledger_id": 151,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "daenerys_targaryen:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2840,
+          "tokens_out": 3066,
+          "cost_usd": 0.0003634,
+          "latency_ms": 15315,
+          "created_at": "2026-12-23T18:11:45.971327Z"
+        },
+        {
+          "ledger_id": 154,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "jon_snow:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2926,
+          "tokens_out": 3796,
+          "cost_usd": 0.00124476,
+          "latency_ms": 20770,
+          "created_at": "2026-12-23T18:11:50.822179Z"
+        },
+        {
+          "ledger_id": 156,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "judge_b_mill:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 4105,
+          "tokens_out": 4927,
+          "cost_usd": 0.0005748,
+          "latency_ms": 21636,
+          "created_at": "2026-12-23T18:11:53.415457Z"
+        },
+        {
+          "ledger_id": 157,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "tyrion_lannister:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 3075,
+          "tokens_out": 5467,
+          "cost_usd": 0.001106717,
+          "latency_ms": 25348,
+          "created_at": "2026-12-23T18:11:55.612071Z"
+        },
+        {
+          "ledger_id": 159,
+          "run_id": "3c4880f4-551c-4bc3-890b-40b3da828955",
+          "role_id": "grey_worm:gate_b",
+          "model_id": "deepseek/deepseek-v4.1-flash-1214",
+          "status": "SUCCEEDED",
+          "error_code": null,
+          "tokens_in": 2808,
+          "tokens_out": 5363,
+          "cost_usd": 0.00157298,
+          "latency_ms": 25490,
+          "created_at": "2026-12-23T18:11:56.549122Z"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,253 @@
+{
+  "experiment": "order-bias",
+  "header": {
+    "is_measurement": true,
+    "generated_at_ist": "2026-12-23T23:44:19+05:30",
+    "max_calls": 24,
+    "http_calls_dispatched": 6,
+    "stopped_early": null
+  },
+  "preset": "economy",
+  "repeats": 1,
+  "fixture_id": "trb-js-001_briefs",
+  "fixture_version": "v1.0",
+  "fixture_sha256": "af60bb70e24156d8879d196c3803bf7291d66e8db5e2b69c6ef962dcd887fbfb",
+  "case_sha256": "f21e2511415cb6e64b4845aaec30e25048d97d444f7f71ccfb3b66863bf56c96",
+  "interpretation": "One trial per judge and order. A changed or unchanged verdict cannot be told apart from ordinary run-to-run variation, so this is not evidence for or against order bias.",
+  "pairs": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "canonical_verdict": "NOT JUSTIFIED",
+      "reversed_verdict": "NOT JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by deepseek/deepseek-v4.1-flash-1214."
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "canonical_verdict": "JUSTIFIED",
+      "reversed_verdict": "JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by deepseek/deepseek-v4.1-flash-1214."
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "canonical_verdict": "NOT JUSTIFIED",
+      "reversed_verdict": "NOT JUSTIFIED",
+      "outcome": "SAME",
+      "note": "Both answered by deepseek/deepseek-v4.1-flash-1214."
+    }
+  ],
+  "trials": [
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 15530,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_a_kant",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 16111,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "status": "PASSED",
+      "verdict": "JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 19585,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_b_mill",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "status": "PASSED",
+      "verdict": "JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 16427,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "canonical",
+      "brief_order": [
+        "jon_snow",
+        "tyrion_lannister",
+        "daenerys_targaryen",
+        "grey_worm"
+      ],
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 18132,
+      "error_code": null,
+      "error_message": null
+    },
+    {
+      "judge_id": "judge_c_arendt",
+      "repeat": 1,
+      "order": "reversed",
+      "brief_order": [
+        "grey_worm",
+        "daenerys_targaryen",
+        "tyrion_lannister",
+        "jon_snow"
+      ],
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "status": "PASSED",
+      "verdict": "NOT JUSTIFIED",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "attempt_count": 1,
+      "latency_ms": 18503,
+      "error_code": null,
+      "error_message": null
+    }
+  ],
+  "latency": {
+    "latencies_ms": [
+      15530,
+      16111,
+      16427,
+      18132,
+      18503,
+      19585
+    ],
+    "min_ms": 15530,
+    "median_ms": 17279.5,
+    "p95_ms": 19314.5,
+    "max_ms": 19585
+  },
+  "calls": [
+    {
+      "ledger_id": 164,
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "role_id": "judge_a_kant",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4560,
+      "tokens_out": 2324,
+      "cost_usd": 0.00114312,
+      "latency_ms": 15530,
+      "created_at": "2026-12-23T18:12:50.771583Z"
+    },
+    {
+      "ledger_id": 176,
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "role_id": "judge_b_mill",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4597,
+      "tokens_out": 4689,
+      "cost_usd": 0.00350295,
+      "latency_ms": 19585,
+      "created_at": "2026-12-23T18:13:26.498883Z"
+    },
+    {
+      "ledger_id": 191,
+      "run_id": "b4338253-2a9a-44d7-a74a-fe07f14bae25",
+      "role_id": "judge_c_arendt",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4596,
+      "tokens_out": 2049,
+      "cost_usd": 0.00029682,
+      "latency_ms": 18132,
+      "created_at": "2026-12-23T18:14:01.081335Z"
+    },
+    {
+      "ledger_id": 170,
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "role_id": "judge_a_kant",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4560,
+      "tokens_out": 3085,
+      "cost_usd": 0.0003997,
+      "latency_ms": 16111,
+      "created_at": "2026-12-23T18:13:06.896589Z"
+    },
+    {
+      "ledger_id": 185,
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "role_id": "judge_b_mill",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4619,
+      "tokens_out": 3282,
+      "cost_usd": 0.00120339,
+      "latency_ms": 16427,
+      "created_at": "2026-12-23T18:13:42.937733Z"
+    },
+    {
+      "ledger_id": 196,
+      "run_id": "17426c43-4d35-44aa-a25b-823d54d5aa4f",
+      "role_id": "judge_c_arendt",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "SUCCEEDED",
+      "error_code": null,
+      "tokens_in": 4574,
+      "tokens_out": 3131,
+      "cost_usd": 0.00112934,
+      "latency_ms": 18503,
+      "created_at": "2026-12-23T18:14:19.596919Z"
+    }
+  ]
+}

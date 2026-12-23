@@ -19,6 +19,35 @@ A user submits a structured Charge Sheet (with Case `TRB-JS-001` preloaded as a 
   4. **Block model output from triggering consequential actions without validation:** Never launch Stage 2 without clearing the Stage 1 Gate A barrier; render model text with strict `textContent`/escaping in the UI against XSS; use parameterized SQLAlchemy ORM queries only against SQLi.
 - **Known Pitfalls Guarded Against:** Ledger double-counting on retries, judge-to-judge leakage, hindsight leaks, silent failure blanks, mean-latency distortion, and implementation-confirming tests.
 
+## 1.6 Two Versions (Asset Pack Requirement)
+The updated asset pack asks for the Tribunal in two versions, in the same repository and the same deployed app.
+
+| | Version 1 | Version 2 |
+| --- | --- | --- |
+| Rule | The same LLM plays all 7 participants | Each of the 7 participants is played by a different LLM |
+| Preset ID | `economy` | `diverse_panel` |
+| Label | `Version 1 — Same LLM for all 7 participants` | `Version 2 — 7 Different LLMs, 1 per participant` |
+| Run header cue | `Version 1 · 1 LLM` | `Version 2 · 7 LLMs` |
+
+- **Participants** are the 4 advocates and 3 judges. The Gate B auditor is not a participant. Both versions use the same auditor, `deepseek/deepseek-v4.1-flash-1214`.
+- **Fallbacks count too:** Version 1 falls back to its own model, so a second LLM never joins. In Version 2 no primary or fallback is shared between two participants, or with the auditor.
+- **Only the models differ.** The charge sheet, profiles, sequence, output formats, isolation, gates, retries, token limits, timeouts, reasoning effort, UI, and ledger are identical. `src/scripts/validate_assets.py` rejects a config that breaks any of these rules.
+- **`free` and `frontier_judges` are neither version.** `free` gives all participants one setting, but `openrouter/free` is a router that picks a model per call, so several LLMs can answer in one run.
+
+Version 2 lineup, checked live on 2026-12-23 (`docs/BENCHMARK.md`):
+
+| Participant | Primary | Fallback |
+| --- | --- | --- |
+| `jon_snow` | `mistralai/mistral-5-flash` | `mistralai/mistral-5-nano` |
+| `tyrion_lannister` | `qwen/qwen4-35b-a3b` | `nvidia/nemotron-3-super-120b-a12b` |
+| `daenerys_targaryen` | `z-ai/glm-5.3` | `z-ai/glm-5.3-flash` |
+| `grey_worm` | `x-ai/grok-4.3` | `upstage/solar-mini-4-5` |
+| `judge_a_kant` | `openai/gpt-6.1-terra` | `openai/gpt-6-luna` |
+| `judge_b_mill` | `google/gemini-3.8-flash` | `google/gemini-3.7-flash` |
+| `judge_c_arendt` | `anthropic/claude-haiku-5.5` | `anthropic/claude-haiku-4.5` |
+
+`config/models.json` is the authoritative copy of this table.
+
 ## 2. Input Contract: Charge Sheet Schema
 A valid Charge Sheet JSON object must contain:
 - `case_id` (non-empty string, e.g., `"TRB-JS-001"`)
@@ -43,14 +72,14 @@ A valid Charge Sheet JSON object must contain:
 - Agents: `jon_snow` (defense), `tyrion_lannister` (defense), `daenerys_targaryen` (prosecution), `grey_worm` (prosecution).
 - Permitted input: `charge_sheet` + that advocate's own versioned role file (`assets/roles/advocates/<id>.v1.json`) ONLY.
 - Concurrency: Run all 4 concurrently via `asyncio.gather(..., return_exceptions=True)`.
-- Timeout: 45s per call by default. A preset may override any stage's timeout with an optional `timeout_s` in `config/models.json`; `free` sets 75s for advocates and judges, every preset sets 60s for Gate B, and the paid presets keep the defaults for advocates and judges. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
+- Timeout: 45s per call by default. A preset may override any stage's timeout with an optional `timeout_s` in `config/models.json`; `free` sets 75s for advocates and judges, Version 1 and Version 2 both set 60s for advocates and 75s for judges, `frontier_judges` keeps the defaults, and every preset sets 60s for Gate B. Versions 1 and 2 also share `reasoning_effort: "low"` and output limits of 6144 tokens (advocates) and 8192 (judges); the other presets give advocates 4096. Max retries on schema/Gate A failure: 2 (each retry receives only the exact failed rule message).
 - **Stage 1 Barrier Rule:** Stage 2 starts ONLY if all 4 advocates reach `status = "PASSED"`. If >= 1 advocate ends in `status = "FAILED"`, the run stops with `run_status = "FAILED_STAGE_1"`, persists all completed + failed cards, and exposes `POST /api/runs/{run_id}/retry/{role_id}`.
 
 ### Stage 2: Judges (Parallel Fan-Out)
 - Agents: `judge_a_kant`, `judge_b_mill`, `judge_c_arendt`.
 - Permitted input: `charge_sheet` + all 4 verified `AdvocateBrief` objects (wrapped in XML tags `<brief advocate="..." side="...">`) + that judge's own versioned role file (`assets/roles/judges/<id>.v1.json`) ONLY.
 - Zero peer leakage: No judge payload may contain any other judge's role text, deliberation, or ruling.
-- Concurrency: Run all 3 concurrently. Timeout: 60s per call by default (75s on `free`). Max retries: 2.
+- Concurrency: Run all 3 concurrently. Timeout: 60s per call by default (75s on `free`, Version 1, and Version 2). Max retries: 2.
 - **Stage 2 Partial Failure Rule:** Because judges are independent, if 1 judge ends in `FAILED` while peers succeed, set `run_status = "PARTIAL_FAILURE"`. Persist and display the succeeded verdicts alongside a loud `FAILED` card for the failed judge, with a per-judge retry action.
 - **Gate B Audits:** When Gate B is on, audits start only after every judge in the current Stage 2 pass has settled, so they never compete with those judges for budget or rate limits. Two limits are known. Audit spend counts toward the run cap, so a later judge retry in the same run can be refused with `BUDGET_EXCEEDED`. Concurrent runs share the daily and lifetime caps, so one run's audits can cause another run's agents to be refused. The run shows `RUNNING_GATE_B` until they finish, then takes the status its agents already earned. `FAILED_STAGE_1` runs no audits until a retry clears Stage 1.
 - **Budget Failure Precedence:** If any agent in either stage fails with `BUDGET_EXCEEDED`, set `run_status = "BUDGET_EXCEEDED"` instead of `FAILED_STAGE_1` or `PARTIAL_FAILURE`. Rulings and briefs that already passed stay readable.
@@ -99,7 +128,7 @@ A valid Charge Sheet JSON object must contain:
 - Gate B calls are logged under `role_id = "<role_id>:gate_b"`, so agent totals exclude audit cost and run totals include it.
 - Every OpenRouter call logs exact `usage.cost` (from OpenRouter Usage Accounting) into `ledger_entries`.
 - When a paid model omits `usage.cost`, the ledger records a token-based estimate at flat rates ($1.00 / 1M input + $3.00 / 1M output, minimum $0.0001) and logs a warning. Some configured models charge more than these rates, so the estimate can be too low; per-model rates are not implemented. `:free` models and `openrouter/free` record `0.0`.
-- Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"`, `"frontier_judges"`, and `"diverse_panel"` (7 vendors, ADR-008) are paid.
+- Default preset: `"free"` (zero-cost OpenRouter `:free` models, see ADR-006); `"economy"` (Version 1), `"diverse_panel"` (Version 2, 7 vendors, ADR-008 and ADR-011), and `"frontier_judges"` are paid.
 - Each paid call reserves $0.02 (`paid_call_reservation_usd`) against every cap until its ledger row commits (Gate B audits reserve $0.005, `gate_b_call_reservation_usd`), so parallel agents cannot all pass the same check. A call that costs more than its reservation can still overshoot a cap by the difference.
 - Hard ceilings in `config/models.json`:
   - `max_run_cost_usd`: `0.15`
@@ -111,6 +140,7 @@ A valid Charge Sheet JSON object must contain:
 
 ## 7. API Endpoints
 - `GET /` — Serves the Tribunal web UI.
+- `GET /health` — Liveness check for the host. Returns `{"status": "ok"}`, reads no database, and calls no model.
 - `GET /api/cases/canonical` — Returns `TRB-JS-001`.
 - `GET /api/models` — Returns active presets & budget status from `config/models.json` + ledger totals.
 - `GET /api/runs` — Lists past runs (newest first), each with `gate_b_enabled`.
