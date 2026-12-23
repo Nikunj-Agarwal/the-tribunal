@@ -2,7 +2,7 @@
 
 - **Timestamp:** 2026-12-23 17:00 IST
 - **Branch:** `turn-12-paid-benchmarks-and-v1-audit` (from `main` at `7070a13`)
-- **Commit SHA:** `833ccef`, merged with `--no-ff`
+- **Commit SHA:** `833ccef` (merge `f59f72b`), tag `v1.0.0`
 
 ## 1. Functional completeness
 - **Preset comparison, Gate B on:** `economy` completed for $0.0140. `frontier_judges` ended `PARTIAL_FAILURE` at $0.0760, because Judge A timed out on both of its models. `diverse_panel` ended `FAILED_STAGE_1` in both of its runs, on a different advocate each time.
@@ -47,3 +47,18 @@ The owner's folder outside the repository holds a Protocol and a Budget JSON for
 - **Checked, no change needed:** `AGENTS.md`, `DESIGN_SPEC.md`, and `.env.example`.
 - **`SPEC.md`, flagged and not edited:** Section 7 does not list `GET /health`, which exists and is used by the Railway health check. Nothing in it contradicts the code.
 - **Known stale line, kept on request:** `ADR-009` still says the paid presets are not measured. That was true when it was written.
+
+## Addendum — Live checks on Railway (2026-12-23 17:10 IST, branch `docs/turn-12-live-checks`)
+- **Commit SHA:** `6913f21`, tag `v1.0.1`
+- **Deployed build:** the live static files are stamped 11:32:02 UTC, the same second as the `v1.0.0` merge commit. `/health` returns only `{"status": "ok"}`, and the API docs are disabled on the live site, so neither shows the version.
+- **Runs, all on `economy`, started through the public API at 17:06 IST:**
+
+| Run ID | Check | Result | Ledger rows | Cost |
+| --- | --- | --- | --- | --- |
+| `ac002dfe-ee0a-445d-b678-b04c74c63bee` | `TRB-JS-001` with Gate B on | `COMPLETED`, 1 output clean, 6 flagged, 0 failed | 18 | $0.0276 |
+| `a4b97234-252a-4fb6-a40f-1d1111f179a8` | Custom case `TRB-BC-001`, same charge sheet as the saved export | `COMPLETED`, 7 of 7 passed | 8 | $0.0099 |
+| `959cc52c-16bb-4672-8538-e470a1638c06` | `TRB-JS-001` with a simulated Judge B failure | `PARTIAL_FAILURE` with `SIMULATED_FAILURE`, then `COMPLETED` after **Retry Agent** | 7 | $0.0107 |
+
+- **Checked afterwards:** `GET /api/runs` lists all three next to run `071ca803-6e8f-413d-8182-1203b147c360`, on a database that kept its earlier rows. Each `case_sha256` recomputes, all 21 outputs pass Gate A again, and ledger rows add up to each run's cost.
+- **Low credit:** two audits (Jon Snow and Judge B) first failed with `HTTP_402`: the request "would exceed your available credits given your current in-flight requests". The three runs were started together, which made this more likely. Both audits were then repeated one at a time with **Retry Audit**. No finished audit was repeated.
+- **Not done:** no Human Judgment was recorded on these runs, because that decision belongs to the user.

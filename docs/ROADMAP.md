@@ -91,8 +91,9 @@
   - **Live site checks:**
     - [x] A complete run through all 3 judges. Run `071ca803-6e8f-413d-8182-1203b147c360` finished on 22 Dec at 22:11 IST: `free` preset, Gate B off, 7 of 7 agents passed, 48 ledger rows, $0.
     - [x] Persistence of a Human Judgment. The one saved on that run at 22:12 IST was still returned by the live API on 23 Dec, after the Turn 9 deploy.
-    - [ ] A custom charge sheet. *Open on the live site: the live API has no such run. A saved export shows it working on another instance: run `474ead55-ddd0-4ca3-ada1-f3cc0e92cf05`, case `TRB-BC-001`, `COMPLETED`, $0.0121.*
-    - [ ] A simulated Judge B failure. *Open on the live site for the same reason. Saved exports show failure and recovery on another instance: runs `57ea30ab-4bcd-4c88-850c-a5180ead6a0a` and `474ead55-ddd0-4ca3-ada1-f3cc0e92cf05`.*
+    - [x] A custom charge sheet. Run `a4b97234-252a-4fb6-a40f-1d1111f179a8` on 23 Dec: case `TRB-BC-001`, `economy`, Gate B off, `COMPLETED`, 7 of 7 agents passed, $0.0099.
+    - [x] A simulated Judge B failure and recovery. Run `959cc52c-16bb-4672-8538-e470a1638c06` on 23 Dec: first `PARTIAL_FAILURE` with `SIMULATED_FAILURE` on Judge B and both other rulings kept, then `COMPLETED` after one **Retry Agent**, $0.0107.
+    - [x] A paid run with Gate B on. Run `ac002dfe-ee0a-445d-b678-b04c74c63bee` on 23 Dec: `economy`, `COMPLETED`, $0.0276. Two audits were first refused with `HTTP_402` for low credit and passed through **Retry Audit**. Final audits: 1 clean, 6 flagged, 0 failed.
 
 - [x] **Turn 8 — Live Free-Preset Fix, Final `README.md` & Audit Close-Out** *(Commit `0008f9e`, merge `96d7e5a`)*
   - `free` preset: `openrouter/free` first, `z-ai/glm-5.3:free` as the fallback, with per-preset timeouts of 75s / 75s / 60s (`ADR-006` addendum). The first live run had 27 of 27 GLM calls refused.
@@ -102,7 +103,7 @@
   - **Close-out checks:**
     - [x] A live run with the new settings (see the live site checks under Turn 7).
     - [x] Fresh-clone setup check, run on 23 Dec at `fcae1e4` in a new folder with a new Python 3.12.9 environment: `pip install -e ".[dev]"` succeeded, all 261 tests passed with zero warnings, and `validate_assets` passed 9 of 9. The clone was then deleted.
-    - [ ] A final Git tag. *`v1.0.0` goes on the Turn 12 merge commit once every gate passes, so this file cannot confirm it. Check with `git ls-remote --tags origin`.*
+    - [x] A final Git tag. `v1.0.0` points to the Turn 12 merge commit `f59f72b`.
 
 - [x] **Turn 9 — Nemotron Presets on NVIDIA NIM & Paid-Preset Gate** *(Commit `136aa8b`, merge `eeb4289`; **reverted in Turn 10**)*
   - Three $0 NVIDIA NIM presets and an `ALLOW_PAID_PRESETS` switch. Neither is in the current code, and the open tasks for them are dropped (`ADR-009`).
@@ -115,12 +116,13 @@
 - [x] **Turn 11 — Gate B Token Budget, Status Pill & Restricted Audit Retry** *(Commit `1329a21`, merge `035bccb`)*
   - Gate B gets `max_tokens: 6144` and 60s on every preset, one reasoning control per request, and `finish_reason` in its errors (`ADR-010`).
   - Run-header Gate B status, a Past Runs badge, and **Retry Audit** for audits that failed to execute. `294 passed`, zero warnings.
-  - [x] Confirm the new budget with a live Gate B run on a paid preset. Done with real model calls on `economy`: all 7 audits finished in local run `b1fc2e38-0dc8-4115-ac54-2fe42a850e9d` (3 clean, 4 flagged) and in saved export `6db43b9f-ce1b-4ae0-b274-0f7871d7300c` (1 clean, 6 flagged). Neither is on the live site.
+  - [x] Confirm the new budget with a live Gate B run on a paid preset. Done with real model calls on `economy`: all 7 audits finished in local run `b1fc2e38-0dc8-4115-ac54-2fe42a850e9d` (3 clean, 4 flagged) and in saved export `6db43b9f-ce1b-4ae0-b274-0f7871d7300c` (1 clean, 6 flagged). Neither is on the live site; live run `ac002dfe-ee0a-445d-b678-b04c74c63bee` followed.
   - [x] Add the Retry Audit control and the header status to `DESIGN_SPEC.md` (approved by the owner after the merge).
 
-- [x] **Turn 12 — Paid Benchmarks & v1.0.0 Audit** *(Commit `833ccef`)*
+- [x] **Turn 12 — Paid Benchmarks & v1.0.0 Audit** *(Commit `833ccef`, merge `f59f72b`)*
   - `docs/BENCHMARK.md`: paid preset comparison with Gate B on, and order bias on `economy` and `frontier_judges`. $0.3021 in the ledger, 72 calls, no cap reached.
-  - Checked the live app and four saved exports. The live database holds only run `071ca803-6e8f-413d-8182-1203b147c360`; the four exported runs return 404 there.
+  - Checked the live app and four saved exports. The live database then held only run `071ca803-6e8f-413d-8182-1203b147c360`; the four exported runs return 404 there.
+  - **Follow-up** *(Commit `6913f21`, tag `v1.0.1`)*: ran the three missing live checks listed under Turn 7. Docs only.
   - Full documentation audit, and version `1.0.0` in `pyproject.toml` and the API. `294 passed`, zero warnings.
   - **Open:**
     - [ ] A `diverse_panel` run that reaches the judges. *Both live runs stopped at Stage 1 (`ADR-008`).*

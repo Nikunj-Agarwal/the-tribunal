@@ -4,6 +4,18 @@ All notable changes to **The Tribunal** are documented in this file using [Keep 
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-23
+
+### Turn 12 follow-up — 2026-12-23 17:10 IST — Live Checks on Railway
+#### Changed
+- `docs/ROADMAP.md`: the custom charge sheet, simulated Judge B failure, and final tag are ticked, and a paid run with Gate B on is added. Each cites its live run ID.
+- `README.md`, `ADR-010`, and the Turn 12 history file record the live runs. Lesson 31 is new.
+- No code changed, so the app still reports version `1.0.0`.
+
+#### Known limits
+- The live OpenRouter key is low on credit. It refused two audits with HTTP 402 while three runs were active. Both passed on **Retry Audit**.
+- `GET /health` does not report a version.
+
 ## [1.0.0] — 2026-12-23
 
 ### Turn 12 — 2026-12-23 17:00 IST — Paid Benchmarks and v1.0.0 Audit
